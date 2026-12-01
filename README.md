@@ -1,4 +1,5 @@
 # ai-agent-chess-trainer
+```
 chess-ai-trainer/
 │
 ├── data/
@@ -20,3 +21,4 @@ chess-ai-trainer/
 ├── main.py
 ├── requirements.txt
 └── README.md
+```
