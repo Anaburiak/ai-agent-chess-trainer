@@ -1,0 +1,24 @@
+[Event "FICS rated blitz game"]
+[Site "FICS freechess.org"]
+[FICSGamesDBGameNo "741065095"]
+[White "ROYBY"]
+[Black "ricardotassinari"]
+[WhiteElo "1585"]
+[BlackElo "1487"]
+[WhiteRD "20.4"]
+[BlackRD "29.4"]
+[TimeControl "180+0"]
+[Date "2026.11.29"]
+[Time "14:22:00"]
+[WhiteClock "0:03:00.000"]
+[BlackClock "0:03:00.000"]
+[ECO "B01"]
+[PlyCount "74"]
+[Result "0-1"]
+
+1. e4 d5 2. exd5 Qxd5 3. d4 Qe4+ 4. Be2 Nf6 5. f3 Qe6 6. Nh3 h5 7. O-O Nh7 8.
+d5 Qd6 9. c4 f6 10. Bf4 Qc5+ 11. Nf2 h4 12. Kh1 Ng5 13. a3 Bf5 14. b4 Qd4 15.
+Bxg5 Qxa1 16. Be3 Qxb1 17. Qxb1 Bxb1 18. Rxb1 c6 19. dxc6 Nxc6 20. b5 Ne5 21.
+f4 Ng6 22. c5 e5 23. f5 Nf4 24. Bc4 O-O-O 25. c6 bxc6 26. bxc6 Rd6 27. Bxa7 Rxc6
+28. Bb5 Rc2 29. Kg1 Bxa3 30. Ba6+ Kc7 31. Bb7 Ne2+ 32. Kf1 Nc3 33. Ra1 Bb2 34.
+Re1 Kxb7 35. Be3 Kc6 36. Nd3 Kb5 37. Nc5 Rd8 0-1

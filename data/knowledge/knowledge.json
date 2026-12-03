@@ -1,0 +1,17 @@
+{
+    "material_id": "opening_caro_001",
+    "topic": "caro_kann",
+    "category": "opening",
+    "difficulty": "beginner",
+    "title": "Caro-Kann Defence",
+    "opening_moves": "1.e4 c6 2.d4 d5",
+    "theory_source": {
+      "name": "Wikibooks",
+      "url": "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c6"
+    },
+    "exercise_source": {
+      "name": "Lichess",
+      "url": "https://lichess.org/training/1"
+    },
+    "language": "en"
+  }

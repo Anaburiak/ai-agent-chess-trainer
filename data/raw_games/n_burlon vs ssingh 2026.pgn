@@ -1,0 +1,25 @@
+[Event "FICS rated standard game"]
+[Site "FICS freechess.org"]
+[FICSGamesDBGameNo "741066408"]
+[White "burlon"]
+[Black "ssingh"]
+[WhiteElo "1743"]
+[BlackElo "1721"]
+[WhiteRD "22.5"]
+[BlackRD "45.0"]
+[TimeControl "900+0"]
+[Date "2026.11.30"]
+[Time "00:52:00"]
+[WhiteClock "0:15:00.000"]
+[BlackClock "0:15:00.000"]
+[ECO "C30"]
+[PlyCount "87"]
+[Result "1-0"]
+
+1. e4 e5 2. f4 Qh4+ 3. g3 Qe7 4. fxe5 Qxe5 5. Nc3 Nf6 6. Nf3 Qc5 7. d4 Qb6 8.
+Bc4 Bb4 9. O-O O-O 10. Qe2 Nc6 11. Be3 Bxc3 12. bxc3 Ng4 13. Bf4 h6 14. h3 g5
+15. Bxg5 hxg5 16. hxg4 Qa5 17. Qd2 d6 18. Qxg5+ Qxg5 19. Nxg5 Bxg4 20. Nxf7 Kg7
+21. Ng5 Kg6 22. Ne6 Bxe6 23. Bxe6 Ne7 24. Kg2 Rf6 25. Rxf6+ Kxf6 26. d5 c6 27.
+c4 cxd5 28. cxd5 Rf8 29. Rf1+ Kg7 30. Rxf8 Kxf8 31. Kf3 Kg7 32. Kg4 Ng6 33.
+Kg5 Ne5 34. Bc8 b5 35. Kf5 Kf7 36. Ba6 b4 37. Bc8 Nc4 38. Kf4 Na3 39. e5 dxe5+
+40. Kxe5 Nxc2 41. d6 Ke8 42. g4 Ne3 43. g5 Ng4+ 44. Bxg4 1-0

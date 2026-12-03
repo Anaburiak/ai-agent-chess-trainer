@@ -1,0 +1,22 @@
+[Event "FICS rated standard game"]
+[Site "FICS freechess.org"]
+[FICSGamesDBGameNo "741065065"]
+[White "KENR"]
+[Black "thanamall"]
+[WhiteElo "1515"]
+[BlackElo "1568"]
+[WhiteRD "57.5"]
+[BlackRD "53.7"]
+[TimeControl "900+0"]
+[Date "2026.11.29"]
+[Time "14:09:00"]
+[WhiteClock "0:15:00.000"]
+[BlackClock "0:15:00.000"]
+[ECO "A00"]
+[PlyCount "41"]
+[Result "0-1"]
+
+1. a3 d5 2. b4 e5 3. e3 d4 4. exd4 Qxd4 5. Nf3 Qxa1 6. Bc4 e4 7. Ng5 Nh6 8.
+O-O Be7 9. d3 Qxb1 10. Nxe4 Bf5 11. Qf3 Bxe4 12. Qxe4 Qxc2 13. Qxb7 O-O 14.
+Qxa8 Nd7 15. Qxa7 Ne5 16. Qd4 Bf6 17. Qe4 Nhg4 18. Be3 Nxe3 19. fxe3 Nxc4 20.
+dxc4 Qxe4 21. Rxf6 0-1
