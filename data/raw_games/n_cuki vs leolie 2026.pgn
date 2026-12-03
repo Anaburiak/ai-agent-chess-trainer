@@ -1,0 +1,23 @@
+[Event "FICS rated blitz game"]
+[Site "FICS freechess.org"]
+[FICSGamesDBGameNo "741065043"]
+[White "cuki"]
+[Black "leolie"]
+[WhiteElo "1580"]
+[BlackElo "1483"]
+[WhiteRD "29.6"]
+[BlackRD "31.8"]
+[TimeControl "300+0"]
+[Date "2026.11.29"]
+[Time "14:02:00"]
+[WhiteClock "0:05:00.000"]
+[BlackClock "0:05:00.000"]
+[ECO "A22"]
+[PlyCount "52"]
+[Result "0-1"]
+
+1. c4 e5 2. Nc3 Nf6 3. e3 d6 4. Nf3 Be6 5. h3 h6 6. b3 Be7 7. Bb2 Nbd7 8.
+d4 exd4 9. Nxd4 c6 10. Nxe6 fxe6 11. Bd3 Ne5 12. Bc2 Qc7 13. f4 Nf7 14.
+Bg6 Nd7 15. Ne4 d5 16. cxd5 exd5 17. Bxf7+ Kxf7 18. Ng3 Bb4+ 19. Kf2 Rhf8
+20. Qd4 Bc5 21. Qxg7+ Ke8 22. Nh5 Rxf4+ 23. Nxf4 Qxf4+ 24. Ke2 Qxe3+ 25.
+Kd1 Qd3+ 26. Kc1 Be3# 0-1
