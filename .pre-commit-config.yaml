@@ -16,6 +16,6 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
-        exclude: ^(chess-games/|reports/|src/analyzer/)
+        exclude: ^(raw_games/|processed_games/|src/analyzer/)
         args: [--maxkb=500]
       - id: detect-private-key

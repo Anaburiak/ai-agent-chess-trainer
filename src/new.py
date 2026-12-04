@@ -6,18 +6,20 @@ with open(
     first_game = chess.pgn.read_game(pgn)
     game = chess.pgn.Game()
 
-print(first_game.headers["White"])
-games = first_game.variations
-print(type(games[0]))
-print(games[0].board())
-print(games[0][0].ply())
+print(first_game.end())
 
-board = first_game.board()
-for move in first_game.mainline_moves():
-    board.push(move)
+# print(first_game.headers["White"])
+# games = first_game.variations
+# print(type(games[0]))
+# print(games[0].board())
+# print(games[0][0].ply())
 
-print(game.errors)
-print(board)
+# board = first_game.board()
+# for move in first_game.mainline_moves():
+#     board.push(move)
+
+# print(game.errors)
+# print(board)
 
 # for node in first_game.mainline():
 #     print(f"Ход: {node.move}")
