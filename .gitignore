@@ -11,6 +11,5 @@ venv/
 
 analyzer/stockfish-windows-x86-64-universal/
 
-
 __pycache__/
 *.py[cod]

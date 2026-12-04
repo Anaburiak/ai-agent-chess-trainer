@@ -16,6 +16,6 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
-        exclude: ^(raw_games/|processed_games/|stockfish-windows-x86-64-universal/)
+        exclude: ^(raw_games/|processed_games/|analyzer/stockfish-windows-x86-64-universal/)
         args: [--maxkb=500]
       - id: detect-private-key
