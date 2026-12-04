@@ -1,8 +1,15 @@
 import json
+import os
+import sys
 from pathlib import Path
 from uuid import uuid4
 
+# # Поднимаемся на 3 уровня вверх от текущего файла (parser -> src -> корень) и добавляем в пути
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
 import chess.pgn
+
+from analyzer.stockfish import analyze_move
 
 REPORTS_DIR = (
     Path(r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data")
@@ -58,6 +65,10 @@ def analyze_pgn(file_path, reports_dir=REPORTS_DIR) -> list[dict]:
 
                 fen_after = board.fen()  # Получаем FEN после хода
 
+                cpl_score, best_move, classification = analyze_move(
+                    engine_path, fen_before, fen_after, color
+                )
+
                 parsed_pgn["moves"].append(
                     {
                         "ply": node.ply(),
@@ -67,14 +78,16 @@ def analyze_pgn(file_path, reports_dir=REPORTS_DIR) -> list[dict]:
                         "uci": uci,
                         "fen_before": fen_before,
                         "fen_after": fen_after,
-                        # "cpl":
-                        # "classification":
-                        # "best_move":
+                        "cpl": cpl_score,
+                        "classification": classification,
+                        "best_move": best_move,
                     }
                 )
             parsed_games.append(parsed_pgn)
             out = reports_dir / f"game_report_{game_id}.json"
-            out.write_text(json.dumps(parsed_pgn, ensure_ascii=False, indent=2))
+            out.write_text(
+                json.dumps(parsed_pgn, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
             print(f"Отчёт: успешно создан {out}")
         if not parsed_games:
             print("В файле не найдено корректных партий.")
@@ -86,13 +99,13 @@ print(
         r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\b_Deep Fritz 10 - Kramnik,V (2750) [D10] Man vs Machine Bonn, Germany (2), 27.11.2006.pgn"
     )
 )
-print(
-    analyze_pgn(
-        r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\n_burlon vs ssingh 2026.pgn"
-    )
-)
-print(
-    analyze_pgn(
-        r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn"
-    )
-)
+# print(
+#     analyze_pgn(
+#         r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\n_burlon vs ssingh 2026.pgn"
+#     )
+# )
+# print(
+#     analyze_pgn(
+#         r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn"
+#     )
+# )
