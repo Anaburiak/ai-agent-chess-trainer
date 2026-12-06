@@ -14,6 +14,7 @@ chess-ai-trainer/
 │   │
 │   ├── analyzer/
 │   │   └── stockfish.py
+│   │
 │   ├── models/
 │   │    ├── game_metadata.py
 │   │    ├── game_report.py
