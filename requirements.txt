@@ -1,2 +1,3 @@
 python-chess
 pre-commit==4.6.2
+pytest==9.1.1
