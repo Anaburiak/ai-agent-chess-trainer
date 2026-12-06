@@ -33,7 +33,6 @@ def load_game_report(file) -> dict:
             "result": game_report["metadata"].get("result"),
             "moves_list": game_report["moves"],
         }
-
         return result
 
 
