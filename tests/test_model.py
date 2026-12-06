@@ -4,7 +4,6 @@ import sys
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-# from src.parser.pgn_parser import analyze_pgn
 from src.models.game_metadata import GameMetaData
 from src.models.game_report import Example
 from src.models.move import Move

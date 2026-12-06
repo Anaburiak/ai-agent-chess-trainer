@@ -22,7 +22,8 @@ class Example(BaseModel):
     def validate_ply(self) -> Self:
         if self.moves == None:
             raise ValueError("Moves list cannot be empty")
-        for i in range(1, len(self.moves) + 1):
-            if self.moves[i].ply != i:
+        for i, move in enumerate(self.moves, start=1):
+            print(i, move, len(self.moves))
+            if self.moves[i - 1].ply != i:
                 raise ValueError("Ply must be consecutive")
         return self
