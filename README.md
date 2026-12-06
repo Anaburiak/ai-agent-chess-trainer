@@ -4,8 +4,8 @@
 chess-ai-trainer/
 │
 ├── data/
-│   ├── raw/             # Исходные PGN
-│   ├── processed/       # Обработанные JSON
+│   ├── raw_games/             # Исходные PGN
+│   ├── processed_games/       # Обработанные JSON
 │   └── knowledge/       # Учебные материалы
 │
 ├── src/
@@ -13,12 +13,19 @@ chess-ai-trainer/
 │   │   └── pgn_parser.py
 │   │
 │   ├── analyzer/
+│   │   └── stockfish.py
+│   ├── models/
+│   │    ├── game_metadata.py
+│   │    ├── game_report.py
+│   │    └── move.py
+│   │
 │   ├── rag/
 │   ├── trainer/
 │   └── api/
 │
 ├── tests/
-│
+│   └── test_model.py
+│   
 ├── main.py
 ├── requirements.txt
 └── README.md
