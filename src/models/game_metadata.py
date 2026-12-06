@@ -4,8 +4,8 @@ from pydantic import BaseModel, Field
 class GameMetaData(BaseModel):
     white: str | None
     black: str | None
-    white_elo: str = Field(default=None)
-    black_elo: str = Field(default=None)
+    white_elo: int | None = Field(default=None)
+    black_elo: int | None = Field(default=None)
     result: str
     eco: str = Field(default=None)
     source: str = Field(default=None)
