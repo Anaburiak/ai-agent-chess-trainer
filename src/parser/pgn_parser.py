@@ -129,7 +129,7 @@ def parse_file(path):
 
 
 def analyze_pgn(file_path, reports_dir=REPORTS_DIR, engine_path=None) -> list[dict]:
-    from src.analyzer.stockfish import analyze_game, engine_session, Settings
+    from src.analyzer.stockfish import Settings, analyze_game, engine_session
 
     games = parse_file(file_path)["games"]
     if games:

@@ -1,0 +1,205 @@
+import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+import chess
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from src.analyzer.stockfish import profile
+from src.parser.pgn_parser import MAX_BYTES
+from src.service import Library, parse_board
+from src.trainer import Trainer, evidence
+
+log = logging.getLogger(__name__)
+Mode = Literal["quick", "deep"]
+
+
+class Variation(BaseModel):
+    fen: str = Field(max_length=120)
+    moves: list[str] = Field(min_length=1, max_length=64)
+
+
+class Question(BaseModel):
+    question: str = Field(default="", max_length=1000)
+
+
+def create_app(path=None, trainer: Trainer | None = None):
+    lock = threading.RLock()
+    active = {}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.library = Library(path)
+        with app.state.library.db() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS reports(id TEXT, mode TEXT, key TEXT, PRIMARY KEY(id,mode))"
+            )
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            app.state.pool = pool
+            yield
+
+    app = FastAPI(title="AI Chess Trainer", lifespan=lifespan)
+
+    @app.exception_handler(KeyError)
+    async def missing(request, exc):
+        return JSONResponse({"detail": exc.args[0]}, 404)
+
+    @app.exception_handler(ValueError)
+    async def invalid(request, exc):
+        return JSONResponse({"detail": str(exc)}, 400)
+
+    @app.exception_handler(RuntimeError)
+    async def unavailable(request, exc):
+        return JSONResponse({"detail": str(exc)}, 503)
+
+    def lib():
+        return app.state.library
+
+    def saved(id, mode):
+        with lib().db() as db:
+            row = db.execute(
+                "SELECT key FROM reports WHERE id=? AND mode=?", (str(id), mode)
+            ).fetchone()
+        return row[0] if row else None
+
+    @app.get("/api/trainer")
+    def trainer_status():
+        return {"connected": trainer is not None}
+
+    @app.post("/api/variation")
+    def variation(body: Variation):
+        board = parse_board(body.fen)
+        positions = []
+        for uci in body.moves:
+            move = chess.Move.from_uci(uci)
+            if move not in board.legal_moves:
+                raise ValueError("Недопустимый ход")
+            board.push(move)
+            positions.append(board.fen())
+        return {"positions": positions}
+
+    @app.get("/api/games")
+    def games():
+        return lib().games()
+
+    @app.post("/api/games")
+    async def import_games(request: Request):
+        if (
+            request.headers.get("content-type", "").split(";")[0]
+            != "application/x-chess-pgn"
+        ):
+            raise HTTPException(415, "Требуется application/x-chess-pgn")
+        data = bytearray()
+        async for part in request.stream():
+            if len(data) + len(part) > MAX_BYTES:
+                raise HTTPException(413, "PGN превышает 512 КБ")
+            data.extend(part)
+        result = lib().import_text(data.decode("utf-8-sig"))
+        return {
+            "ids": [g["game_id"] for g in result["games"]],
+            "errors": result["errors"],
+        }
+
+    @app.get("/api/games/{id}")
+    def game(id: UUID):
+        return lib().get(id)
+
+    @app.delete("/api/games/{id}")
+    def delete(id: UUID):
+        with lock:
+            if active.get("id") == str(id) and active.get("status") == "running":
+                raise HTTPException(409, "Дождитесь окончания анализа")
+            lib().delete(id)
+            with lib().db() as db:
+                db.execute("DELETE FROM reports WHERE id=?", (str(id),))
+        return {"deleted": True}
+
+    def run(game, mode, settings, key):
+        def progress(count):
+            with lock:
+                active["done"] = count
+
+        try:
+            rows = lib().report(game, settings, progress)
+            with lock, lib().db() as db:
+                db.execute(
+                    "INSERT OR REPLACE INTO reports VALUES (?,?,?)",
+                    (game["game_id"], mode, key),
+                )
+                active.update(status="complete", done=len(rows))
+        except Exception as exc:
+            log.exception("Game analysis failed", extra={"game_id": game["game_id"]})
+            with lock:
+                active.update(status="error", error=str(exc))
+
+    @app.post("/api/games/{id}/analysis")
+    def start(id: UUID, mode: Mode = "quick"):
+        game = lib().get(id)
+        settings = profile(mode, 2)
+        key = lib().game_key(game, settings)
+        with lock:
+            if saved(id, mode) == key:
+                return {"status": "complete"}
+            if active.get("status") == "running":
+                if active["key"] == key and active["id"] == str(id):
+                    return active.copy()
+                raise HTTPException(409, "Движок занят другой партией")
+            active.clear()
+            active.update(
+                status="running",
+                id=str(id),
+                mode=mode,
+                key=key,
+                done=0,
+                total=len(game["moves"]),
+            )
+            app.state.pool.submit(run, game, mode, settings, key)
+            return active.copy()
+
+    @app.get("/api/games/{id}/analysis")
+    def status(id: UUID, mode: Mode = "quick"):
+        lib().get(id)
+        with lock:
+            if (
+                active.get("id") == str(id)
+                and active.get("mode") == mode
+                and active["status"] != "complete"
+            ):
+                return active.copy()
+            key = saved(id, mode)
+        return (
+            {"status": "complete", "moves": lib().cached(key)}
+            if key
+            else {"status": "idle"}
+        )
+
+    @app.post("/api/games/{id}/trainer/{ply}")
+    def coach(id: UUID, ply: int, body: Question, mode: Mode = "quick"):
+        game = lib().get(id)
+        if trainer is None:
+            return {"connected": False}
+        key = saved(id, mode)
+        if not key:
+            raise HTTPException(409, "Сначала выполните анализ")
+        lesson = trainer.explain(evidence(game, lib().cached(key), ply), body.question)
+        return {
+            "connected": True,
+            "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
+        }
+
+    app.mount(
+        "/",
+        StaticFiles(directory=Path(__file__).with_name("web"), html=True),
+        name="web",
+    )
+    return app
+
+
+app = create_app()

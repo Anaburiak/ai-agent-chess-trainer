@@ -1,7 +1,7 @@
+from typing import Self
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, model_validator
-from typing_extensions import Self
 
 from src.models.game_metadata import GameMetaData
 from src.models.move import Move

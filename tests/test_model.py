@@ -2,7 +2,6 @@ from src.models.game_metadata import GameMetaData
 from src.models.game_report import Example
 from src.models.move import Move
 
-
 example_model = Example(
     game_id="24ce38d7-c8e0-4933-a6a5-1d18ef259fd2",
     metadata=GameMetaData(

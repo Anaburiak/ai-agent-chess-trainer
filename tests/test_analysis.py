@@ -1,7 +1,9 @@
 from pathlib import Path
+
 import chess
 import chess.engine
 import pytest
+
 from src.analyzer.stockfish import (
     Settings,
     classify_cpl,
@@ -11,7 +13,7 @@ from src.analyzer.stockfish import (
     position,
     profile,
 )
-from src.parser.pgn_parser import parse_pgn, parse_file
+from src.parser.pgn_parser import parse_file, parse_pgn
 
 
 @pytest.mark.parametrize(
