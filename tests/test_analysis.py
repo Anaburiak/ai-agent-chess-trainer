@@ -93,9 +93,11 @@ def test_invalid_config(monkeypatch):
     monkeypatch.setenv("STOCKFISH_THREADS", "100")
     with pytest.raises(ValueError):
         profile()
-    with pytest.raises(RuntimeError):
-        with engine_session(Settings(), "nonexistent-engine-xyz"):
-            pass
+    with (
+        pytest.raises(RuntimeError),
+        engine_session(Settings(), "nonexistent-engine-xyz"),
+    ):
+        pass
 
 
 def test_real_engine():

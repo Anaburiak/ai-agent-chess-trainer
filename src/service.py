@@ -100,12 +100,12 @@ class Library:
     def games(self):
         with self.db() as db:
             return [
-                dict(
-                    game_id=id,
-                    metadata=json.loads(metadata),
-                    demo=bool(demo),
-                    plies=plies,
-                )
+                {
+                    "game_id": id,
+                    "metadata": json.loads(metadata),
+                    "demo": bool(demo),
+                    "plies": plies,
+                }
                 for id, metadata, demo, plies in db.execute(
                     "SELECT id,json_extract(body,'$.metadata'),json_extract(body,'$.demo'),json_array_length(body,'$.moves') FROM games ORDER BY rowid DESC"
                 )

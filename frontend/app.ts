@@ -150,6 +150,13 @@ function render() {
   if (!game) {
     el("board").replaceChildren();
     el("history").replaceChildren();
+    el("decision").textContent = "";
+    el("arrow").querySelector("line")!.style.display = "none";
+    el("back").hidden = true;
+    el("export").hidden = true;
+    el<HTMLButtonElement>("ask").disabled = true;
+    el<HTMLInputElement>("question").disabled = true;
+    el("balance").style.height = "50%";
     return;
   }
   const move = rows[ply - 1],
@@ -170,6 +177,17 @@ function render() {
   el("score").textContent = preview.length
     ? "Просмотр варианта"
     : displayScore(line?.white) + " · белые";
+  el("decision").textContent =
+    move?.before && !preview.length
+      ? [
+          move.san,
+          move.classification,
+          move.cpl === null ? "" : move.cpl + " cp потери",
+          "Рекомендация до хода: " + (move.before.lines[0].pv_san[0] || "—"),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
   el("pv").textContent = preview.length
     ? ""
     : line?.pv_san.slice(0, 8).join(" ") || "";
@@ -247,7 +265,40 @@ function renderHistory() {
   }
   const stats = el("stats");
   stats.replaceChildren();
+  el("export").hidden = !rows.some((m) => m.before);
   if (rows.some((m) => m.before)) {
+    const chart = document.createElement("canvas");
+    chart.width = 500;
+    chart.height = 95;
+    chart.style.width = "100%";
+    chart.setAttribute(
+      "aria-label",
+      "Оценка белых по полуходам, шкала от −5 до +5 пешек",
+    );
+    const ctx = chart.getContext("2d");
+    if (ctx) {
+      ctx.strokeStyle = "#74857c";
+      ctx.beginPath();
+      ctx.moveTo(0, 47);
+      ctx.lineTo(500, 47);
+      ctx.stroke();
+      ctx.strokeStyle = "#c9df99";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      rows.forEach((m, i) => {
+        const s = m.after?.lines[0].white;
+        if (!s) return;
+        const value = s.cp ?? (s.mate_winning ? 500 : -500),
+          x = (i * 499) / Math.max(1, rows.length - 1),
+          y = 47 - 45 * Math.max(-1, Math.min(1, value / 500));
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    const caption = document.createElement("small");
+    caption.textContent = "Оценка белых · от −5 до +5 пешек";
+    stats.append(caption, chart);
     for (const c of ["white", "black"]) {
       const ms = rows.filter((m) => m.color === c),
         cp = ms.flatMap((m) => (m.cpl === null ? [] : [m.cpl]));
@@ -373,6 +424,20 @@ async function library(id?: string) {
     render();
   }
 }
+el("export").onclick = () => {
+  if (!game) return;
+  const url = URL.createObjectURL(
+    new Blob(
+      [JSON.stringify({ ...game, mode: mode(), moves: rows }, null, 2)],
+      { type: "application/json" },
+    ),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "chess-" + game.game_id + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
 const dialog = el<HTMLDialogElement>("dialog");
 el("import").onclick = () => {
   el("importError").textContent = "";
@@ -468,6 +533,7 @@ el("ask").onclick = guarded(async () => {
     lesson?: {
       explanation: string;
       recommendations: string[];
+      sources: string[];
       exercise?: { question: string };
     };
   }>("/api/games/" + game.game_id + "/trainer/" + ply + "?mode=" + mode(), {
@@ -479,6 +545,7 @@ el("ask").onclick = guarded(async () => {
     el("lesson").textContent = [
       result.lesson.explanation,
       ...result.lesson.recommendations,
+      ...result.lesson.sources,
       result.lesson.exercise?.question,
     ]
       .filter(Boolean)

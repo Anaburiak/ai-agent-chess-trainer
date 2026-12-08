@@ -56,6 +56,8 @@ def _parse(game, original):
     body = re.sub(
         r"(?m)^\s*\[[^\n]*\]\s*$|(?m:^[%;][^\n]*)|\{[^}]*\}|;[^\n]*", " ", original
     )
+    if "{" in body or "}" in body:
+        raise ValueError("Незакрытый комментарий PGN")
     remainder = chess.pgn.MOVETEXT_REGEX.sub(" ", body)
     if re.sub(r"\d+\.+|[+#\s.]", "", remainder):
         raise ValueError("Неизвестный текст в записи ходов")
@@ -79,24 +81,24 @@ def _parse(game, original):
     for ply, move in enumerate(game.mainline_moves(), 1):
         if ply > MAX_PLIES or move not in board.legal_moves:
             raise ValueError("Превышен лимит полуходов или встретился нелегальный ход")
-        fields = dict(
-            ply=ply,
-            move_number=board.fullmove_number,
-            color="white" if board.turn else "black",
-            san=board.san(move),
-            uci=move.uci(),
-            fen_before=board.fen(),
-        )
+        fields = {
+            "ply": ply,
+            "move_number": board.fullmove_number,
+            "color": "white" if board.turn else "black",
+            "san": board.san(move),
+            "uci": move.uci(),
+            "fen_before": board.fen(),
+        }
         board.push(move)
         moves.append(Move(**fields, fen_after=board.fen()).model_dump())
     if not moves and not re.search(r"(?m)^\s*\[", original):
         raise ValueError("В записи нет партии")
-    return dict(
-        game_id=str(uuid4()),
-        initial_fen=initial,
-        metadata=metadata.model_dump(),
-        moves=moves,
-    )
+    return {
+        "game_id": str(uuid4()),
+        "initial_fen": initial,
+        "metadata": metadata.model_dump(),
+        "moves": moves,
+    }
 
 
 def parse_pgn(text: str) -> dict:

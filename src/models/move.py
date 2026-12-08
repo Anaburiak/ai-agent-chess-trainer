@@ -12,19 +12,21 @@ class Move(BaseModel):
     fen_before: str
     fen_after: str
     cpl: int | None = Field(default=None, ge=0)
-    classification: Literal[
-        "Хороший ход",
-        "Неточность",
-        "Ошибка",
-        "Зевок",
-        "Неизвестно",
-        "Требуется отдельная обработка",
-        "Лучший ход",
-        "Пропущенный мат",
-        "Допущен мат",
-        "Форсированный мат",
-        "Ничья",
-        None,
-    ] = None
+    classification: (
+        Literal[
+            "Хороший ход",
+            "Неточность",
+            "Ошибка",
+            "Зевок",
+            "Неизвестно",
+            "Требуется отдельная обработка",
+            "Лучший ход",
+            "Пропущенный мат",
+            "Допущен мат",
+            "Форсированный мат",
+            "Ничья",
+        ]
+        | None
+    ) = None
     best_move_uci: str | None = Field(default=None)
     best_move_san: str | None = Field(default=None)

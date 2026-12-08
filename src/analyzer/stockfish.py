@@ -23,8 +23,8 @@ def profile(mode: Literal["quick", "deep"] = "quick", multipv=1):
     return Settings(
         depth=10 if mode == "quick" else 17,
         seconds=0.25 if mode == "quick" else 1.5,
-        threads=os.getenv("STOCKFISH_THREADS", 1),
-        hash_mb=os.getenv("STOCKFISH_HASH", 32),
+        threads=os.getenv("STOCKFISH_THREADS", "1"),
+        hash_mb=os.getenv("STOCKFISH_HASH", "32"),
         multipv=multipv,
     )
 
@@ -76,12 +76,12 @@ def line_data(board, score, pv):
     for move in pv:
         san.append(copy.san(move))
         copy.push(move)
-    return dict(
-        white=score_view(score.white()),
-        black=score_view(score.black()),
-        pv_uci=[move.uci() for move in pv],
-        pv_san=san,
-    )
+    return {
+        "white": score_view(score.white()),
+        "black": score_view(score.black()),
+        "pv_uci": [move.uci() for move in pv],
+        "pv_san": san,
+    }
 
 
 def position(board, engine, settings):
@@ -117,16 +117,16 @@ def compare(before, after, color):
         label = "Допущен мат"
     else:
         label = "Форсированный мат"
-    return dict(
-        cpl=cpl,
-        classification=label,
-        best_move_uci=next(iter(first["pv_uci"]), None),
-        best_move_san=next(iter(first["pv_san"]), None),
-        before=before,
-        after=after,
-        player_before=previous,
-        player_after=current,
-    )
+    return {
+        "cpl": cpl,
+        "classification": label,
+        "best_move_uci": next(iter(first["pv_uci"]), None),
+        "best_move_san": next(iter(first["pv_san"]), None),
+        "before": before,
+        "after": after,
+        "player_before": previous,
+        "player_after": current,
+    }
 
 
 def analyze_game(game, engine, settings, progress=None):

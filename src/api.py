@@ -180,6 +180,15 @@ def create_app(path=None, trainer: Trainer | None = None):
             else {"status": "idle"}
         )
 
+    @app.get("/api/games/{id}/moves/{ply}")
+    def selected_move(id: UUID, ply: int, mode: Mode = "quick"):
+        game = lib().get(id)
+        if not 1 <= ply <= len(game["moves"]):
+            raise ValueError("Полуход вне партии")
+        key = saved(id, mode)
+        rows = lib().cached(key) if key else game["moves"]
+        return rows[ply - 1]
+
     @app.post("/api/games/{id}/trainer/{ply}")
     def coach(id: UUID, ply: int, body: Question, mode: Mode = "quick"):
         game = lib().get(id)
