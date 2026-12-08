@@ -1,0 +1,15 @@
+{
+  "name": "chess-trainer-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint app.ts"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.1",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI Chess Trainer · Студия анализа</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <span class="brand"><b>♞</b> AI Chess Trainer</span
+      ><span class="workspace">Студия анализа</span>
+    </header>
+    <main>
+      <aside>
+        <h2>Библиотека</h2>
+        <button class="primary" id="import">＋ Добавить PGN</button>
+        <div id="library"></div>
+      </aside>
+      <section class="studio">
+        <div class="gameHead">
+          <div>
+            <small id="event"></small>
+            <h1 id="title">Выберите партию</h1>
+          </div>
+          <button
+            id="flip"
+            title="Перевернуть доску"
+            aria-label="Перевернуть доску"
+          >
+            ⇅
+          </button>
+        </div>
+        <div class="boardWrap">
+          <div class="meter" aria-label="Шкала оценки">
+            <i id="balance"></i>
+          </div>
+          <div class="boardFrame">
+            <div id="board" aria-label="Шахматная доска"></div>
+            <svg id="arrow" viewBox="0 0 8 8" aria-hidden="true">
+              <defs>
+                <marker
+                  id="tip"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="3"
+                  markerHeight="3"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#db850b" />
+                </marker>
+              </defs>
+              <line
+                marker-end="url(#tip)"
+                stroke="#db850b"
+                stroke-width=".13"
+                opacity=".85"
+              />
+            </svg>
+          </div>
+        </div>
+        <nav aria-label="Навигация по партии">
+          <button id="first" title="Начало">|◀</button
+          ><button id="prev" title="Назад">◀</button
+          ><output id="counter"></output
+          ><button id="next" title="Вперёд">▶</button
+          ><button id="last" title="Конец">▶|</button>
+        </nav>
+        <div class="controls">
+          <select id="mode" aria-label="Режим анализа">
+            <option value="quick">Быстрый анализ</option>
+            <option value="deep">Глубокий анализ</option></select
+          ><button class="primary" id="analyze">Запустить Stockfish</button>
+        </div>
+        <p id="status" role="status"></p>
+        <small id="source"></small>
+      </section>
+      <section class="inspector">
+        <h2>Запись партии</h2>
+        <div id="history"></div>
+        <div class="panel">
+          <div class="kicker">АНАЛИЗ ПОЗИЦИИ</div>
+          <strong id="score">—</strong>
+          <p id="pv"></p>
+          <div id="variants"></div>
+          <button id="back" hidden>Вернуться к партии</button>
+        </div>
+        <div class="panel">
+          <div class="coach">
+            <img src="/coach.svg" alt="" width="44" height="44" />
+            <div><strong>Филин</strong><small>Шахматный тренер</small></div>
+          </div>
+          <p id="lesson">Ожидает подключения учебного агента.</p>
+          <input
+            id="question"
+            placeholder="Вопрос тренеру"
+            aria-label="Вопрос тренеру"
+            disabled
+          /><button id="ask" disabled>Спросить</button>
+        </div>
+        <div id="stats"></div>
+      </section>
+    </main>
+    <dialog id="dialog">
+      <form method="dialog">
+        <h2>Добавить партии</h2>
+        <button value="close" aria-label="Закрыть">×</button>
+      </form>
+      <label for="pgn">Вставьте запись PGN</label
+      ><textarea
+        id="pgn"
+        rows="8"
+        placeholder="1. e4 e5 2. Nf3 Nc6 *"
+      ></textarea
+      ><label
+        >Или выберите файл <input type="file" id="file" accept=".pgn,.txt"
+      /></label>
+      <p id="importError" role="alert"></p>
+      <button id="submit" class="primary">Импортировать</button>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

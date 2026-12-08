@@ -1,0 +1,333 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #eaece5;
+  background: #141d1b;
+  font:
+    15px "Segoe UI",
+    Inter,
+    sans-serif;
+}
+header {
+  height: 68px;
+  padding: 0 3vw;
+  background: #192521;
+  border-bottom: 1px solid #35443e;
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+}
+.brand {
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.7px;
+}
+.brand b {
+  color: #d7e8a2;
+  font-size: 32px;
+  vertical-align: middle;
+}
+.workspace,
+small,
+.kicker,
+label {
+  color: #aab8ac;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.68fr) minmax(320px, 2fr) minmax(
+      240px,
+      1fr
+    );
+  gap: clamp(16px, 2.4vw, 48px);
+  max-width: 1640px;
+  padding: 30px 3vw;
+  margin: auto;
+}
+h1 {
+  font:
+    500 clamp(23px, 2.5vw, 41px)/1.12 Georgia,
+    serif;
+  margin: 8px 0 16px;
+}
+h2 {
+  font-size: 18px;
+  margin: 0 0 16px;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  background: #26332e;
+  border: 1px solid #425249;
+  padding: 8px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+button:hover,
+button:focus-visible {
+  background: #3c5044;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.primary {
+  background: #c9df99;
+  color: #162721;
+  font-weight: 650;
+  border-color: #c9df99;
+}
+.primary:hover {
+  background: #e2edbc;
+}
+.gameHead,
+nav,
+.controls,
+.coach,
+dialog form,
+.libraryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.libraryRow {
+  border-bottom: 1px solid #34413b;
+  padding: 12px 0;
+}
+.gameLink {
+  text-align: left;
+  flex: 1;
+  background: transparent;
+  border: 0;
+  padding: 5px;
+}
+.selected {
+  color: #d3e6ac;
+}
+.gameLink small,
+.coach small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.delete {
+  padding: 4px 7px;
+}
+.boardWrap {
+  display: flex;
+  gap: 8px;
+}
+.meter {
+  width: 7px;
+  position: relative;
+  background: #35433e;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.meter i {
+  position: absolute;
+  background: #efefdb;
+  bottom: 0;
+  width: 100%;
+  transition: height 0.2s;
+}
+.boardFrame {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  aspect-ratio: 1;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: #e3ddbd;
+  font-family: "DejaVu Sans", "Segoe UI Symbol", serif;
+  font-size: clamp(25px, 4.35vw, 76px);
+  line-height: 1;
+  color: #182a25;
+  user-select: none;
+}
+.dark {
+  background: #799180;
+}
+.last {
+  box-shadow: inset 0 0 0 100px #eed04d63;
+}
+.whitePiece {
+  color: #fff8df;
+  text-shadow: 0 1px 2px #142923;
+  -webkit-text-stroke: 1px #283b32;
+}
+.coord {
+  position: absolute;
+  font: bold 10px sans-serif;
+  color: #293d34;
+}
+.rank {
+  top: 2px;
+  left: 2px;
+}
+.file {
+  bottom: 2px;
+  right: 3px;
+}
+#arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+nav {
+  justify-content: center;
+  margin: 14px 0;
+}
+output {
+  min-width: 80px;
+  text-align: center;
+}
+.controls {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.inspector,
+.panel {
+  background: #1e2b26;
+}
+.inspector {
+  padding: 19px;
+  border-radius: 12px;
+  align-self: start;
+}
+.panel,
+#stats {
+  padding-top: 16px;
+  margin-top: 16px;
+  border-top: 1px solid #425047;
+}
+.kicker {
+  font-size: 11px;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+}
+#history {
+  max-height: 30vh;
+  overflow: auto;
+}
+.turn {
+  display: grid;
+  grid-template-columns: 32px 1fr 1fr;
+  align-items: center;
+}
+.turn span {
+  color: #adbbab;
+}
+.turn button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+.turn button.current {
+  background: #c9df99;
+  color: #19291e;
+}
+.coach {
+  justify-content: flex-start;
+}
+.panel p {
+  line-height: 1.45;
+}
+input,
+textarea {
+  background: #15201b;
+  border: 1px solid #4a594e;
+  border-radius: 5px;
+  padding: 8px;
+  width: 100%;
+}
+dialog {
+  border: 1px solid #556554;
+  border-radius: 12px;
+  background: #24312a;
+  color: #f1f3ea;
+  width: min(460px, 95vw);
+  padding: 24px;
+}
+dialog::backdrop {
+  background: #0009;
+}
+dialog label {
+  display: block;
+  margin: 10px 0;
+}
+#importError {
+  color: #ffd695;
+}
+#variants button,
+#stats button {
+  margin: 3px;
+}
+.workspace {
+  font-size: 13px;
+}
+@media (max-width: 940px) {
+  main {
+    grid-template-columns: minmax(0, 1.4fr) minmax(230px, 1fr);
+  }
+  aside {
+    grid-column: 1/-1;
+  }
+  #library {
+    display: flex;
+    overflow: auto;
+  }
+  .libraryRow {
+    min-width: 160px;
+    padding: 4px;
+  }
+  .square {
+    font-size: 6vw;
+  }
+}
+@media (max-width: 640px) {
+  header {
+    height: 54px;
+  }
+  .workspace {
+    margin-left: auto;
+  }
+  main {
+    display: block;
+    padding: 14px;
+  }
+  aside,
+  .studio,
+  .inspector {
+    margin-bottom: 20px;
+  }
+  .square {
+    font-size: 9.5vw;
+  }
+  .controls {
+    justify-content: center;
+  }
+  #history {
+    max-height: 200px;
+  }
+}
