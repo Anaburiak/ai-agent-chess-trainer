@@ -7,7 +7,9 @@ from pathlib import Path
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from src.analyzer.move_effects import mentioned_moves, move_effects, principal_reply
 from src.coach_tools import move_summary, next_move_facts
+from src.service import board_at
 from src.yandex_trainer import ENDPOINT
 
 SYSTEM = Path(__file__).with_name("rok.md").read_text(encoding="utf-8")
@@ -35,6 +37,10 @@ def context_for(game, board, ply, mode, report):
             [row["ply"], row["san"]] for row in moves[max(0, ply - 2) : ply + 2]
         ],
     }
+    if ply and not report:
+        context["last_played_move"] = {
+            key: moves[ply - 1][key] for key in ("ply", "move_number", "color", "san")
+        }
     if report:
         if ply:
             context["last_played_move"] = move_summary(report[ply - 1])
@@ -55,6 +61,34 @@ def context_for(game, board, ply, mode, report):
             board, lines[0] if lines else None
         )
     return context
+
+
+def move_evidence_for_chat(game, board, ply, report, question):
+    moves = game["moves"]
+    named = mentioned_moves(question, moves, ply)
+    evidence = {}
+    if named:
+        evidence["named_played_moves"] = []
+        for row in named:
+            origin = board_at(game, row["ply"] - 1)
+            played = origin.parse_uci(row["uci"])
+            facts = move_effects(origin, played)
+            facts.update(ply=row["ply"], move_number=row["move_number"])
+            if report:
+                origin.push(played)
+                line = report[row["ply"] - 1]["after"]["lines"][0]
+                facts["stockfish_reply"] = principal_reply(origin, line["pv_uci"])
+            evidence["named_played_moves"].append(
+                {key: value for key, value in facts.items() if value}
+            )
+    elif ply or board.move_stack:
+        origin = board.copy()
+        played = origin.pop()
+        facts = move_effects(origin, played)
+        evidence["move_into_current_board"] = {
+            key: value for key, value in facts.items() if value
+        }
+    return evidence
 
 
 def messages_for(context, history, question):

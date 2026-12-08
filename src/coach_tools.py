@@ -6,6 +6,7 @@ import chess
 from mcp.server import MCPServer
 from pydantic import Field
 
+from src.analyzer.move_effects import matching_moves, move_effects, principal_reply
 from src.analyzer.quality import decorated
 from src.analyzer.stockfish import compare, profile
 from src.mcp_server import Token, check_exercise_solution
@@ -89,7 +90,9 @@ def biggest_gain(rows, color):
     }
 
 
-def game_tools(library, game, mode, report, material_search=None, preview=None):
+def game_tools(
+    library, game, mode, report, material_search=None, preview=None, current_ply=0
+):
     server = MCPServer("Rok chess tools")
     settings = profile("quick", 2)
 
@@ -108,6 +111,72 @@ def game_tools(library, game, mode, report, material_search=None, preview=None):
                 "uci": uci,
                 **compact_position(library.inspect(board, settings)),
             }
+
+    @server.tool(structured_output=True)
+    def explain_move(
+        move: Token | None = None,
+        move_number: Annotated[int, Field(ge=1)] | None = None,
+        color: Literal["white", "black"] | None = None,
+        from_current_board: bool = False,
+    ) -> dict[str, object]:
+        """Resolve a played move by SAN/UCI or number and color, default to the selected move. Check concrete tactical effects. Set from_current_board for an unplayed candidate."""
+        played_row = None
+        if not from_current_board and (move or move_number is not None or color):
+            matches = matching_moves(game["moves"], move, move_number, color)
+            selected = game["moves"][current_ply - 1] if current_ply else None
+            if selected in matches:
+                played_row = selected
+            elif len(matches) == 1:
+                played_row = matches[0]
+            elif matches:
+                return {
+                    "status": "ambiguous",
+                    "matches": [
+                        {key: row[key] for key in ("move_number", "color", "san")}
+                        for row in matches[:5]
+                    ],
+                }
+            elif move_number is not None or color:
+                return {"status": "move_not_found"}
+        elif (
+            not from_current_board and move is None and preview is None and current_ply
+        ):
+            played_row = game["moves"][current_ply - 1]
+
+        if played_row:
+            board = board_at(game, played_row["ply"] - 1)
+            played_move = board.parse_uci(played_row["uci"])
+        else:
+            board = (
+                preview.copy() if preview is not None else board_at(game, current_ply)
+            )
+            if move:
+                try:
+                    played_move = board.parse_san(move)
+                except ValueError:
+                    return {"status": "move_not_found_or_illegal", "move": move}
+            elif preview is not None and not from_current_board and board.move_stack:
+                played_move = board.pop()
+            else:
+                return {"status": "move_needed"}
+            if played_move not in board.legal_moves:
+                return {"status": "move_not_found_or_illegal", "move": move}
+
+        effects = move_effects(board, played_move)
+        effects["status"] = "ok"
+        effects["move_number"] = board.fullmove_number
+        board.push(played_move)
+        try:
+            if played_row and report:
+                analysis = report[played_row["ply"] - 1]["after"]
+            else:
+                analysis = library.inspect(board, settings)
+            effects["stockfish_reply"] = principal_reply(
+                board, analysis["lines"][0]["pv_uci"]
+            )
+        except RuntimeError:
+            effects["stockfish_reply"] = None
+        return effects
 
     @server.tool(structured_output=True)
     def get_position(ply: Ply) -> dict[str, object]:

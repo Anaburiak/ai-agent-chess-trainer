@@ -11,7 +11,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from src.chat_agent import context_for, messages_for, payload, run_agent
+from src.chat_agent import (
+    context_for,
+    messages_for,
+    move_evidence_for_chat,
+    payload,
+    run_agent,
+)
 from src.coach_tools import game_tools
 from src.service import board_at
 
@@ -74,6 +80,9 @@ def create_chat_router(library, trainer, material_search):
             game, board, body.ply, body.mode, report if not body.variation else None
         )
         context["mainline_fen"] = mainline_fen
+        context.update(
+            move_evidence_for_chat(game, board, body.ply, report, body.question)
+        )
         if body.variation:
             context["preview_uci"] = body.variation
         server = game_tools(
@@ -83,6 +92,7 @@ def create_chat_router(library, trainer, material_search):
             report,
             material_search,
             board if body.variation else None,
+            current_ply=body.ply,
         )
         messages = messages_for(context, previous, body.question)
         active.add(id)
