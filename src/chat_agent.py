@@ -22,6 +22,11 @@ def payload(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+async def call_tool(server, name, args):
+    # MCP sync handlers run off the ASGI loop. Stockfish keeps its own slot and timeout.
+    return await asyncio.to_thread(lambda: asyncio.run(server.call_tool(name, args)))
+
+
 def context_for(game, board, ply, mode, report):
     moves = game["moves"]
     context = {
@@ -230,12 +235,7 @@ async def run_agent(provider, server, messages):
                 yield {"type": "tool", "name": name}
                 try:
                     args = json.loads(entry["function"]["arguments"] or "{}")
-                    # MCP sync handlers run off the ASGI loop. Stockfish keeps its own slot and timeout.
-                    result = await asyncio.to_thread(
-                        lambda name=name, args=args: asyncio.run(
-                            server.call_tool(name, args)
-                        )
-                    )
+                    result = await call_tool(server, name, args)
                     data = result.structured_content
                     if isinstance(data, dict) and data.get("variants"):
                         yield {"type": "variants", "items": data["variants"]}

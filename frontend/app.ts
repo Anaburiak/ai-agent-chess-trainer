@@ -590,7 +590,13 @@ elementById("analyze").onclick = reportAsyncErrors(async () => {
 });
 // Trainer conversation
 
-type ChatVariant = { ply: number; fen: string; uci: string[]; label: string };
+type ChatVariant = {
+  ply: number;
+  fen: string;
+  uci: string[];
+  label: string;
+  start_step?: number;
+};
 type Turn = {
   verified_threat_chain?: string;
   discussed_move?: {
@@ -693,7 +699,7 @@ function renderChat() {
             selectedPly = variant.ply;
             previewPositions = [variant.fen, ...result.positions];
             previewMoves = variant.uci;
-            previewStep = 1;
+            previewStep = variant.start_step ?? 1;
             renderGame();
           }
         }),

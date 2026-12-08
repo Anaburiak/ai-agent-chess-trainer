@@ -6,17 +6,28 @@ from contextlib import aclosing
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import chess
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from src.chat_agent import (
+    call_tool,
     context_for,
     messages_for,
     move_evidence_for_chat,
     payload,
     run_agent,
+)
+from src.chess_answers import (
+    ALTERNATIVE,
+    blocked_move_answer,
+    candidate_answer,
+    candidate_start,
+    gain_answer,
+    gain_color,
 )
 from src.coach_tools import game_tools
 from src.service import board_at
@@ -128,6 +139,36 @@ def create_chat_router(library, trainer, material_search):
         previous = conversations.get(key, [])
         active.add(key)
 
+        def remember(turn):
+            recent_turns = previous[-(MAX_TURNS_PER_CONVERSATION - 1) :]
+            conversations[key] = [*recent_turns, turn]
+            conversations.move_to_end(key)
+            if len(conversations) > MAX_CONVERSATIONS:
+                conversations.popitem(last=False)
+
+        def exact_reply(
+            answer, usage, tools, *, move=None, variants=None, candidate=None
+        ):
+            reply_ply = candidate.ply if candidate else body.ply
+            reply_board = candidate.board if candidate else board
+            context = {"side_to_move": chess.COLOR_NAMES[reply_board.turn]}
+            question = body.model_copy(update={"ply": reply_ply})
+            turn = completed_turn(
+                question,
+                reply_board.fen(),
+                context,
+                answer,
+                tools,
+                variants or [],
+                usage,
+            )
+            if move is not None:
+                turn["discussed_move"] = {
+                    field: move[field] for field in MOVE_LABEL_FIELDS
+                }
+            remember(turn)
+            return payload({"type": "complete", "turn": turn}) + "\n"
+
         async def events():
             answer_fragments = []
             called_tools = []
@@ -157,25 +198,33 @@ def create_chat_router(library, trainer, material_search):
                         + "\n"
                     )
                     return
-                report = game_library.analyzed(id, body.mode)
-                context = context_for(
+                if answer := blocked_move_answer(body.question, board):
+                    yield exact_reply(answer, topic_usage, [])
+                    return
+                show_line = bool(ALTERNATIVE.search(body.question))
+                if candidate := candidate_start(
+                    body.question,
                     game,
                     board,
                     body.ply,
-                    body.mode,
-                    report if not body.variation else None,
-                )
-                context["mainline_fen"] = mainline_fen
-                context.update(
-                    move_evidence_for_chat(game, board, body.ply, report, body.question)
-                )
-                if not context.get("named_played_moves") and previous:
-                    for prior_turn in reversed(previous[-3:]):
-                        if prior_anchor := prior_turn.get("tactical_anchor"):
-                            context["previously_discussed_tactics"] = prior_anchor
-                            break
-                if body.variation:
-                    context["preview_uci"] = body.variation
+                    has_preview=bool(body.variation),
+                    show_line=show_line,
+                ):
+                    async with asyncio.timeout(75):
+                        answer, variants = await candidate_answer(
+                            game_library, candidate, body.mode, show_line=show_line
+                        )
+                    if not await request.is_disconnected():
+                        yield exact_reply(
+                            answer,
+                            topic_usage,
+                            [],
+                            variants=variants,
+                            candidate=candidate,
+                        )
+                    return
+
+                report = game_library.analyzed(id, body.mode)
                 server = game_tools(
                     game_library,
                     game,
@@ -185,6 +234,44 @@ def create_chat_router(library, trainer, material_search):
                     board if body.variation else None,
                     current_ply=body.ply,
                 )
+                if color := gain_color(body.question):
+                    tool = "get_biggest_gain"
+                    yield payload({"type": "tool", "name": tool}) + "\n"
+                    try:
+                        async with asyncio.timeout(75):
+                            result = await call_tool(server, tool, {"color": color})
+                    except ToolError as exc:
+                        message = str(exc.__cause__ or exc)
+                        yield payload({"type": "error", "message": message}) + "\n"
+                        return
+                    if not await request.is_disconnected():
+                        move = result.structured_content["move"]
+                        yield exact_reply(
+                            gain_answer(move), topic_usage, [tool], move=move
+                        )
+                    return
+
+                context = context_for(
+                    game,
+                    board,
+                    body.ply,
+                    body.mode,
+                    report if not body.variation else None,
+                )
+                context["mainline_fen"] = mainline_fen
+                if not show_line:
+                    context.update(
+                        move_evidence_for_chat(
+                            game, board, body.ply, report, body.question
+                        )
+                    )
+                    if not context.get("named_played_moves") and previous:
+                        for prior_turn in reversed(previous[-3:]):
+                            if prior_anchor := prior_turn.get("tactical_anchor"):
+                                context["previously_discussed_tactics"] = prior_anchor
+                                break
+                if body.variation:
+                    context["preview_uci"] = body.variation
                 messages = messages_for(context, previous, body.question)
                 async with (
                     asyncio.timeout(75),
@@ -219,13 +306,7 @@ def create_chat_router(library, trainer, material_search):
                                     verified_variants,
                                     event["usage"],
                                 )
-                                recent_turns = previous[
-                                    -(MAX_TURNS_PER_CONVERSATION - 1) :
-                                ]
-                                conversations[key] = [*recent_turns, turn]
-                                conversations.move_to_end(key)
-                                if len(conversations) > MAX_CONVERSATIONS:
-                                    conversations.popitem(last=False)
+                                remember(turn)
                                 event["turn"] = turn
                         yield payload(event) + "\n"
             except httpx.HTTPStatusError as exc:

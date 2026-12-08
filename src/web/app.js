@@ -543,7 +543,7 @@ function renderChat() {
                     selectedPly = variant.ply;
                     previewPositions = [variant.fen, ...result.positions];
                     previewMoves = variant.uci;
-                    previewStep = 1;
+                    previewStep = variant.start_step ?? 1;
                     renderGame();
                 }
             }), "chatVariation");

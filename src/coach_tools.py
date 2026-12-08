@@ -51,6 +51,27 @@ def compact_position(result):
     }
 
 
+def continuation_variant(ply, board, uci, san, analysis):
+    line = next(iter(analysis["lines"]), None)
+    replies = line["pv_uci"][:10] if line else []
+    reply_labels = line["pv_san"][:4] if line else []
+    # Keep the existing preview moves so chat can replay the branch from the game.
+    prefix = board.move_stack[ply:]
+    origin = board.copy(stack=len(prefix))
+    for _ in prefix:
+        origin.pop()
+    replay = [move.uci() for move in prefix]
+    replay.extend(uci)
+    replay.extend(replies)
+    return {
+        "ply": ply,
+        "fen": origin.fen(),
+        "uci": replay[:64],
+        "start_step": len(prefix) + 1,
+        "label": " ".join([*san, *reply_labels]),
+    }
+
+
 def next_move_facts(board, line):
     if not line or not line["pv_uci"]:
         return None
@@ -269,27 +290,37 @@ def game_tools(
             **position_analysis,
         }
 
+    def variation_board(ply):
+        if ply is None and preview is not None:
+            return preview.copy()
+        return board_at(game, current_ply if ply is None else ply)
+
     @server.tool(structured_output=True)
-    def validate_variation(ply: Ply, moves: Moves) -> dict[str, object]:
-        """Check SAN or UCI legality from the board, including a one-move capture."""
-        board = board_at(game, ply)
+    def validate_variation(moves: Moves, ply: Ply | None = None) -> dict[str, object]:
+        """Check SAN or UCI legality. Omit ply to use the current board or preview."""
+        board = variation_board(ply)
         return variation(board.fen(), moves)
 
     @server.tool(structured_output=True)
-    def analyze_alternative(ply: Ply, moves: Moves) -> dict[str, object]:
-        """Verify and analyze an alternative line from the board after ply. Use ply-1 to replace a played move."""
-        board = board_at(game, ply)
+    def analyze_alternative(moves: Moves, ply: Ply | None = None) -> dict[str, object]:
+        """Analyze an alternative and its Stockfish continuation. Omit ply for the current board. To replace a played move, use the ply before it."""
+        board = variation_board(ply)
+        start_ply = current_ply if ply is None else ply
         fen = board.fen()
         uci = variation(fen, moves)["uci"]
         reference = compact_position(library.inspect(board, settings))
-        san = [board.san_and_push(board.parse_uci(token)) for token in uci]
+        after = board.copy()
+        san = [after.san_and_push(after.parse_uci(token)) for token in uci]
+        continuation = compact_position(library.inspect(after, settings))
+        variant = continuation_variant(start_ply, board, uci, san, continuation)
+        last_proposed_step = variant["start_step"] + len(uci) - 1
         return {
-            "ply": ply,
+            "ply": start_ply,
             "alternative_san": san,
-            "fen_after_alternative": board.fen(),
+            "fen_after_alternative": after.fen(),
             "before_alternative": reference,
-            "after_alternative": compact_position(library.inspect(board, settings)),
-            "variants": [{"ply": ply, "fen": fen, "uci": uci, "label": " ".join(san)}],
+            "after_alternative": continuation,
+            "variants": [variant] if last_proposed_step <= len(variant["uci"]) else [],
         }
 
     def whole_game():
