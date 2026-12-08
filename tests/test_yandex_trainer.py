@@ -14,7 +14,7 @@ def test_yandex_contract(monkeypatch):
 
     def post(url, *, headers, json: dict, timeout):
         assert url == ENDPOINT and timeout == 30
-        assert headers["Authorization"] == "Bearer fixture"
+        assert headers["Authorization"] == "Api-Key fixture"
         assert json["model"] == "gpt://folder/test-model"
         data = loads(json["messages"][1]["content"])
         assert data == {"question": "Почему?", "move": {"san": "e4"}}

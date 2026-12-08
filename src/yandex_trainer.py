@@ -45,7 +45,7 @@ class YandexTrainer:
             response = httpx.post(
                 ENDPOINT,
                 headers={
-                    "Authorization": f"Bearer {self._key}",
+                    "Authorization": f"Api-Key {self._key}",
                     "OpenAI-Project": self.folder,
                     "x-data-logging-enabled": "false",
                 },
