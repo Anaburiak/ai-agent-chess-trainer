@@ -7,7 +7,7 @@ class GameMetaData(BaseModel):
     white_elo: int | None = Field(default=None)
     black_elo: int | None = Field(default=None)
     result: str
-    eco: str = Field(default=None)
-    source: str = Field(default=None)
-    date: str = Field(default=None)
-    event: str = Field(default=None)
+    eco: str | None = Field(default=None)
+    source: str | None = Field(default=None)
+    date: str | None = Field(default=None)
+    event: str | None = Field(default=None)

@@ -1,16 +1,11 @@
-# Игнорируем базы партий
-raw_games/
-*.pgn
-
-# Игнорируем сгенерированные отчеты
-processed_games/
-*.json
-
-# Игнорируем виртуальные окружения
+data/processed_games/
+data/local/
+.venv/
 venv/
-
-analyzer/
-stockfish*/
-
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+*.exe
+node_modules/

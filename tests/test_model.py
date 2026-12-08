@@ -1,14 +1,7 @@
-import json
-import os
-import sys
-
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
 from src.models.game_metadata import GameMetaData
 from src.models.game_report import Example
 from src.models.move import Move
 
-game_report = r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\processed_games\game_report_24ce38d7-c8e0-4933-a6a5-1d18ef259fd2.json"
 
 example_model = Example(
     game_id="24ce38d7-c8e0-4933-a6a5-1d18ef259fd2",
@@ -95,7 +88,7 @@ def test_move():
     }
 
 
-def test_correct_game(game=game_report):
-    with open(game, "r", encoding="utf-8") as f:
-        game = json.load(f)
-        Example.model_validate(game)
+def test_correct_game(tmp_path):
+    path = tmp_path / 'report.json'
+    path.write_text(example_model.model_dump_json(), encoding='utf-8')
+    assert Example.model_validate_json(path.read_text(encoding='utf-8')) == example_model
