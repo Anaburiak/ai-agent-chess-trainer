@@ -22,6 +22,17 @@ from src.coach_tools import game_tools
 from src.service import board_at
 from src.yandex_trainer import CHESS_ONLY_REPLY
 
+MAX_ACTIVE_REPLIES = 2
+MAX_CONVERSATIONS = 64
+MAX_TURNS_PER_CONVERSATION = 50
+MOVE_LABEL_FIELDS = ("ply", "move_number", "color", "san")
+TACTICAL_ANCHOR_FIELDS = (
+    "san",
+    "previous_move",
+    "escapes_capture",
+    "answers_new_threats",
+)
+
 
 class ChatQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
@@ -29,6 +40,45 @@ class ChatQuestion(BaseModel):
     mode: Literal["quick", "deep"] = "quick"
     fen: str | None = Field(default=None, max_length=120)
     variation: list[str] = Field(default_factory=list, max_length=64)
+
+
+def completed_turn(question, position_fen, context, answer, tools, variants, usage):
+    """Keep the saved turn separate from the streamed provider events."""
+    analysis = context.get("current_board_analysis") or {}
+    first_line = (analysis.get("lines") or [{}])[0]
+    named_moves = context.get("named_played_moves") or []
+    named_move = named_moves[0] if len(named_moves) == 1 else None
+    discussed_move = None
+    if named_move is not None:
+        discussed_move = {field: named_move[field] for field in MOVE_LABEL_FIELDS}
+
+    move_evidence = named_move or context.get("move_into_current_board")
+    tactical_anchor = None
+    threat_chain = None
+    if move_evidence:
+        tactical_anchor = {
+            field: move_evidence[field]
+            for field in TACTICAL_ANCHOR_FIELDS
+            if move_evidence.get(field)
+        }
+        threat_chain = move_evidence.get("verified_threat_chain")
+
+    return {
+        "question": question.question,
+        "ply": question.ply,
+        "fen": position_fen,
+        "discussed_move": discussed_move,
+        "tactical_anchor": tactical_anchor,
+        "verified_threat_chain": threat_chain,
+        "answer": answer,
+        "tools": tools,
+        "variants": variants,
+        "board_evidence": {
+            "side_to_move": context["side_to_move"],
+            "first_line": first_line.get("pv_san"),
+        },
+        "usage": usage,
+    }
 
 
 def create_chat_router(library, trainer, material_search):
@@ -62,7 +112,7 @@ def create_chat_router(library, trainer, material_search):
             raise HTTPException(503, "Для разговора с Роком подключи Yandex AI Studio.")
         if not body.question.strip():
             raise HTTPException(400, "Напиши вопрос.")
-        if key in active or len(active) >= 2:
+        if key in active or len(active) >= MAX_ACTIVE_REPLIES:
             raise HTTPException(409, "Рок ещё отвечает. Попробуй через секунду.")
         game_library = library()
         game = game_library.get(id)
@@ -79,9 +129,9 @@ def create_chat_router(library, trainer, material_search):
         active.add(key)
 
         async def events():
-            answer = []
-            tools = []
-            variants = []
+            answer_fragments = []
+            called_tools = []
+            verified_variants = []
             try:
                 recent_questions = [turn["question"][:180] for turn in previous[-2:]]
                 allowed, topic_usage = await asyncio.to_thread(
@@ -145,76 +195,36 @@ def create_chat_router(library, trainer, material_search):
                             return
                         match event["type"]:
                             case "delta":
-                                answer.append(event["text"])
+                                answer_fragments.append(event["text"])
                             case "reset":
-                                answer.clear()
+                                answer_fragments.clear()
                             case "tool":
-                                tools.append(event["name"])
+                                called_tools.append(event["name"])
                             case "variants":
                                 for variant in event["items"]:
-                                    if variant not in variants and len(variants) < 4:
-                                        variants.append(variant)
+                                    if (
+                                        variant not in verified_variants
+                                        and len(verified_variants) < 4
+                                    ):
+                                        verified_variants.append(variant)
                             case "complete":
                                 for counter, count in topic_usage.items():
                                     event["usage"][counter] += count
-                                analysis = context.get("current_board_analysis") or {}
-                                lines = analysis.get("lines") or [{}]
-                                named = context.get("named_played_moves") or []
-                                discussed = (
-                                    {
-                                        field: named[0][field]
-                                        for field in (
-                                            "ply",
-                                            "move_number",
-                                            "color",
-                                            "san",
-                                        )
-                                    }
-                                    if len(named) == 1
-                                    else None
+                                turn = completed_turn(
+                                    body,
+                                    board.fen(),
+                                    context,
+                                    "".join(answer_fragments),
+                                    called_tools,
+                                    verified_variants,
+                                    event["usage"],
                                 )
-                                source = (
-                                    named[0]
-                                    if len(named) == 1
-                                    else context.get("move_into_current_board")
-                                )
-                                anchor = (
-                                    {
-                                        field: source[field]
-                                        for field in (
-                                            "san",
-                                            "previous_move",
-                                            "escapes_capture",
-                                            "answers_new_threats",
-                                        )
-                                        if source.get(field)
-                                    }
-                                    if source
-                                    else None
-                                )
-                                turn = {
-                                    "question": body.question,
-                                    "ply": body.ply,
-                                    "fen": board.fen(),
-                                    "discussed_move": discussed,
-                                    "tactical_anchor": anchor,
-                                    "verified_threat_chain": source.get(
-                                        "verified_threat_chain"
-                                    )
-                                    if source
-                                    else None,
-                                    "answer": "".join(answer),
-                                    "tools": tools,
-                                    "variants": variants,
-                                    "board_evidence": {
-                                        "side_to_move": context["side_to_move"],
-                                        "first_line": lines[0].get("pv_san"),
-                                    },
-                                    "usage": event["usage"],
-                                }
-                                conversations[key] = [*previous[-49:], turn]
+                                recent_turns = previous[
+                                    -(MAX_TURNS_PER_CONVERSATION - 1) :
+                                ]
+                                conversations[key] = [*recent_turns, turn]
                                 conversations.move_to_end(key)
-                                if len(conversations) > 64:
+                                if len(conversations) > MAX_CONVERSATIONS:
                                     conversations.popitem(last=False)
                                 event["turn"] = turn
                         yield payload(event) + "\n"

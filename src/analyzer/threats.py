@@ -4,14 +4,17 @@ import chess
 
 from src.analyzer.move_effects import PIECE_PRIORITY, move_effects, piece_on
 
+SLIDING_PIECES = ("rook", "bishop", "queen")
+
 
 def board_with_turn(board, attacker):
     if board.turn == attacker:
         return board.copy(stack=False)
-    copy = board.copy(stack=False)
-    copy.turn = attacker
-    copy.ep_square = None
-    return copy
+    position = board.copy(stack=False)
+    position.turn = attacker
+    # En passant depends on the actual side to move.
+    position.ep_square = None
+    return position
 
 
 def captures_by(board, attacker):
@@ -125,15 +128,13 @@ def tactical_context(board, move, detailed=False):
         for capture in answered:
             source = chess.parse_square(capture["attacker"]["square"])
             target = chess.parse_square(capture["target"]["square"])
-            if capture["attacker"]["piece"] in (
-                "rook",
-                "bishop",
-                "queen",
-            ) and chess.BB_SQUARES[prior_origin] & chess.between(source, target):
+            vacated_square = chess.BB_SQUARES[prior_origin]
+            opened_ray = vacated_square & chess.between(source, target)
+            if capture["attacker"]["piece"] in SLIDING_PIECES and opened_ray:
                 capture["opened_by_vacating"] = chess.square_name(prior_origin)
     mate_before, mate_after = mate_in_one(board, attacker), mate_in_one(after, attacker)
     effects = move_effects(board, move)
-    moved_from = effects["moved_piece"]["square"]
+    vacated_square = chess.BB_SQUARES[move.from_square]
     direct_attacks = [
         hit["target"]
         for hit in effects["new_attacks"]
@@ -144,8 +145,8 @@ def tactical_context(board, move, detailed=False):
         hit
         for hit in effects["new_attacks"]
         if hit["attacker"]["square"] != effects["to"]
-        and hit["attacker"]["piece"] in ("rook", "bishop", "queen")
-        and chess.BB_SQUARES[chess.parse_square(moved_from)]
+        and hit["attacker"]["piece"] in SLIDING_PIECES
+        and vacated_square
         & chess.between(
             chess.parse_square(hit["attacker"]["square"]),
             chess.parse_square(hit["target"]["square"]),

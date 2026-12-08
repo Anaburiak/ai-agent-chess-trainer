@@ -66,11 +66,11 @@ def context_for(game, board, ply, mode, report):
 
 def move_evidence_for_chat(game, board, ply, report, question):
     moves = game["moves"]
-    named = mentioned_moves(question, moves, ply)
+    named_moves = mentioned_moves(question, moves, ply)
     evidence = {}
-    if named:
+    if named_moves:
         evidence["named_played_moves"] = []
-        for row in named:
+        for row in named_moves:
             origin = board_at(game, row["ply"] - 1)
             played = origin.parse_uci(row["uci"])
             facts = tactical_context(origin, played)

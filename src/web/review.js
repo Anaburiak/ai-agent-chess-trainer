@@ -146,59 +146,71 @@ function renderChart(points, moments, lastPly, jump) {
     const caption = element("output", "", "review-chart-value");
     caption.id = "reviewChartValue";
     frame.append(caption);
+    const chartWidth = 720;
     const chart = svg("svg", {
-        viewBox: "0 0 720 300",
+        viewBox: `0 0 ${chartWidth} 300`,
         class: "review-chart",
         role: "img",
         "aria-label": "График оценки Stockfish с точки зрения белых",
     });
-    const left = 78, right = 702, middle = 135, half = 91;
-    const x = (ply) => left + ((right - left) * ply) / Math.max(1, lastPly);
+    const plotLeft = 78;
+    const plotRight = 702;
+    const zeroLineY = 135;
+    const scoreHalfHeight = 91;
+    const whiteMateY = 24;
+    const blackMateY = 246;
+    const plotWidth = plotRight - plotLeft;
+    const plyToX = (ply) => plotLeft + (plotWidth * ply) / Math.max(1, lastPly);
     const magnitude = Math.max(200, ...points.map((point) => Math.abs(point.score.cp ?? 0)));
     const unit = 100 * Math.max(1, Math.ceil(magnitude / 400));
     const limit = 2 * unit * Math.ceil(magnitude / (2 * unit));
-    const y = (score) => score.cp === null
-        ? score.mate_winning
-            ? 24
-            : 246
-        : middle - (half * score.cp) / limit;
+    const scoreToY = (score) => {
+        if (score.cp === null) {
+            return score.mate_winning ? whiteMateY : blackMateY;
+        }
+        return zeroLineY - (scoreHalfHeight * score.cp) / limit;
+    };
     chart.append(svg("rect", {
-        x: left,
+        x: plotLeft,
         y: 17,
-        width: right - left,
-        height: middle - 17,
+        width: plotWidth,
+        height: zeroLineY - 17,
         class: "review-white-field",
     }), svg("rect", {
-        x: left,
-        y: middle,
-        width: right - left,
-        height: 254 - middle,
+        x: plotLeft,
+        y: zeroLineY,
+        width: plotWidth,
+        height: 254 - zeroLineY,
         class: "review-black-field",
     }));
     function tick(label, at) {
-        const text = svg("text", { x: left - 9, y: at + 4, "text-anchor": "end" });
+        const text = svg("text", {
+            x: plotLeft - 9,
+            y: at + 4,
+            "text-anchor": "end",
+        });
         text.textContent = label;
         chart.append(svg("line", {
-            x1: left,
-            x2: right,
+            x1: plotLeft,
+            x2: plotRight,
             y1: at,
             y2: at,
-            class: at === middle ? "review-zero" : "review-grid",
+            class: at === zeroLineY ? "review-zero" : "review-grid",
         }), text);
     }
-    tick("Мат Б", 24);
+    tick("Мат Б", whiteMateY);
     for (const ratio of [1, 0.5, 0, -0.5, -1]) {
         const amount = (ratio * limit) / 100;
-        tick((amount > 0 ? "+" : "") + amount, middle - half * ratio);
+        tick((amount > 0 ? "+" : "") + amount, zeroLineY - scoreHalfHeight * ratio);
     }
-    tick("Мат Ч", 246);
+    tick("Мат Ч", blackMateY);
     const labels = new Set([
         0,
         ...[0.25, 0.5, 0.75, 1].map((fraction) => Math.round(lastPly * fraction)),
     ]);
     for (const ply of labels) {
         const text = svg("text", {
-            x: x(ply),
+            x: plyToX(ply),
             y: 273,
             "text-anchor": ply === lastPly ? "end" : "middle",
         });
@@ -206,7 +218,7 @@ function renderChart(points, moments, lastPly, jump) {
         chart.append(text);
     }
     const axis = svg("text", {
-        x: (left + right) / 2,
+        x: (plotLeft + plotRight) / 2,
         y: 292,
         "text-anchor": "middle",
     });
@@ -215,15 +227,15 @@ function renderChart(points, moments, lastPly, jump) {
     chart.append(svg("polyline", {
         class: "review-score-line",
         points: points
-            .map((point) => x(point.ply) + "," + y(point.score))
+            .map((point) => plyToX(point.ply) + "," + scoreToY(point.score))
             .join(" "),
     }));
     for (const point of points) {
         if (!moments.has(point.ply))
             continue;
         const dot = svg("circle", {
-            cx: x(point.ply),
-            cy: y(point.score),
+            cx: plyToX(point.ply),
+            cy: scoreToY(point.score),
             r: 4,
             class: "review-key-dot",
         });
@@ -253,16 +265,16 @@ function renderChart(points, moments, lastPly, jump) {
         current = closest(ply);
         show(current);
         slider.value = String(points.indexOf(current));
-        marker.setAttribute("x1", String(x(current.ply)));
-        marker.setAttribute("x2", String(x(current.ply)));
-        markerDot.setAttribute("cx", String(x(current.ply)));
-        markerDot.setAttribute("cy", String(y(current.score)));
+        marker.setAttribute("x1", String(plyToX(current.ply)));
+        marker.setAttribute("x2", String(plyToX(current.ply)));
+        markerDot.setAttribute("cx", String(plyToX(current.ply)));
+        markerDot.setAttribute("cy", String(scoreToY(current.score)));
         chart.dataset.selectedPly = String(current.ply);
     }
-    const pointFromPointer = (ev) => {
+    const pointFromPointer = (event) => {
         const rect = chart.getBoundingClientRect();
-        const relativeX = ((ev.clientX - rect.left) * 720) / rect.width;
-        return closest(((relativeX - left) / (right - left)) * lastPly);
+        const relativeX = ((event.clientX - rect.left) * chartWidth) / rect.width;
+        return closest(((relativeX - plotLeft) / plotWidth) * lastPly);
     };
     chart.addEventListener("pointermove", (event) => show(pointFromPointer(event)));
     chart.addEventListener("pointerleave", () => show(current));
