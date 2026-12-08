@@ -1,11 +1,54 @@
-data/processed_games/
-data/local/
+# Local credentials
+.env
+.env.*
+*.env
+*.env.*
+!/.env.example
+*.key
+*.pem
+secrets/
+.secrets/
+
+# Local games, analysis and databases
+/data/processed_games/
+/data/local/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+
+# Python environments, bytecode and checks
 .venv/
 venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
-.env
-*.exe
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Dependencies and build output
 node_modules/
+dist/
+build/
+*.exe
+*.log
+
+# Local tools and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+/playwright-report/
+/test-results/

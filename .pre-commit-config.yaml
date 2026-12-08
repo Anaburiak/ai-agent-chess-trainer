@@ -19,3 +19,11 @@ repos:
         exclude: ^(raw_games/|processed_games/|analyzer/stockfish-windows-x86-64-universal/)
         args: [--maxkb=500]
       - id: detect-private-key
+  - repo: local
+    hooks:
+      - id: check-local-secrets
+        name: Protect local configuration and Yandex API key
+        entry: python scripts/check_local_secrets.py
+        language: system
+        always_run: true
+        pass_filenames: false

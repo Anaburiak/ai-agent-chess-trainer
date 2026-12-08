@@ -2,7 +2,7 @@
 
 ## Исходное состояние
 
-Baseline `b23a5c70d7bf67b17ee21608c4d252018b08c8a1` получен из origin/main. Удалённые ветки при клонировании — main и etape2. Разработка шла в `feature/sasha-chess-analysis-mcp`. В Windows понадобилось включить `git config core.longpaths true` в локальном клоне для длинного имени исторического PGN.
+Baseline `b23a5c70d7bf67b17ee21608c4d252018b08c8a1` получен из origin/main. Удалённые ветки при клонировании — main и etape2. Разработка шла в `feature/alex-chess-analysis-mcp`. В Windows понадобилось включить `git config core.longpaths true` в локальном клоне для длинного имени исторического PGN.
 
 В baseline были 17 исходных PGN, JSON учебных материалов, три модели, парсер, анализатор и два теста. Исполняемых реализаций API, MCP, RAG и тренера в дереве не было. README описывал план обучения и ожидаемые форматы. Проектный pre-commit включает Ruff, проверки структуры файлов, размеров и приватных ключей.
 
@@ -41,7 +41,7 @@ Baseline `b23a5c70d7bf67b17ee21608c4d252018b08c8a1` получен из origin/m
 - `src/web/index.html`, `src/web/style.css`, `src/web/app.js`, `src/web/coach.svg` — поставляемые статические ресурсы. JS собран из TypeScript.
 - `tests/test_analysis.py`, `tests/test_boundaries.py`, `tests/test_integration.py`, `tests/test_browser.py` — правила шахмат, совместимость, отказы, интеграции и браузерные сценарии.
 - `benchmarks/cases.json`, `benchmarks/run.py` — заранее зафиксированные партии и сравнение с прямым UCI.
-- `docs/CONTRACTS.md`, `docs/EVALUATION.md`, `docs/SASHA_CHANGES.md` — интеграция, измерения и история изменений.
+- `docs/CONTRACTS.md`, `docs/EVALUATION.md`, `docs/ALEX_CHANGES.md` — интеграция, измерения и история изменений.
 
 ## Совместимость и ограничения
 

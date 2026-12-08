@@ -52,7 +52,9 @@ npm --prefix frontend run lint
 
 Для правок TypeScript нужен Node.js (проверен 24.19) и npm. Сборка обновляет src/web/app.js. Для браузерного теста дополнительно выполните `python -m pip install playwright` и `python -m playwright install chromium`. Для уже установленного Chromium или Edge можно задать CHESS_BROWSER с полным путём к исполняемому файлу. В отсутствие Playwright pytest пропускает браузерную проверку. Для полного интеграционного прогона установите Stockfish.
 
-[Результаты измерений](docs/EVALUATION.md) · [Изменения относительно baseline](docs/SASHA_CHANGES.md)
+[Результаты измерений](docs/EVALUATION.md) · [Изменения относительно baseline](docs/ALEX_CHANGES.md)
+
+Локальные ключи хранятся в .env. В .env.example оставляйте поля ключей пустыми. Выполните `pre-commit install`, чтобы проверять индекс Git перед каждым коммитом.
 
 ## Исходные материалы проекта
 
