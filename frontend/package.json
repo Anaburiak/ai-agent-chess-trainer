@@ -3,13 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "node copy-markdown.mjs && tsc",
     "lint": "eslint app.ts"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "eslint": "^9.39.1",
     "prettier": "^3.10.2",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.0"
+  },
+  "dependencies": {
+    "markdown-it": "^15.0.3"
   }
 }

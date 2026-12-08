@@ -1,0 +1,235 @@
+"""MCP tool registry scoped to one opened game, shared chess services underneath."""
+
+from typing import Annotated, Protocol
+
+import chess
+from mcp.server import MCPServer
+from pydantic import Field
+
+from src.analyzer.quality import decorated
+from src.analyzer.stockfish import compare, profile
+from src.mcp_server import Token, check_exercise_solution
+from src.service import board_at, critical, variation
+
+Ply = Annotated[int, Field(ge=0, le=400)]
+Moves = Annotated[list[Token], Field(min_length=1, max_length=12)]
+
+
+class MaterialSearch(Protocol):
+    def search(self, query: str, limit: int) -> list[dict[str, str]]: ...
+
+
+def move_summary(row):
+    return {
+        key: row.get(key)
+        for key in (
+            "ply",
+            "move_number",
+            "color",
+            "san",
+            "uci",
+            "cpl",
+            "quality_label",
+            "classification",
+            "player_before",
+            "player_after",
+            "best_move_san",
+        )
+    }
+
+
+def compact_position(result):
+    return {
+        "terminal": result["terminal"],
+        "depth": result.get("depth"),
+        "lines": [
+            {**line, "pv_san": line["pv_san"][:10], "pv_uci": line["pv_uci"][:10]}
+            for line in result["lines"]
+        ],
+    }
+
+
+def next_move_facts(board, line):
+    if not line or not line["pv_uci"]:
+        return None
+    move = board.parse_uci(line["pv_uci"][0])
+    capture = board.piece_at(move.to_square)
+    return {
+        "san": board.san(move),
+        "from": chess.square_name(move.from_square),
+        "to": chess.square_name(move.to_square),
+        "captured_piece": "pawn"
+        if board.is_en_passant(move)
+        else chess.piece_name(capture.piece_type)
+        if capture
+        else None,
+    }
+
+
+def game_tools(library, game, mode, report, material_search=None, preview=None):
+    server = MCPServer("Rok chess tools")
+    settings = profile("quick", 2)
+
+    if preview is not None:
+
+        @server.tool(structured_output=True)
+        def analyze_preview(moves: list[Token] | None = None) -> dict[str, object]:
+            """Get Stockfish evidence for the preview currently on the board, optionally after extra SAN/UCI moves."""
+            board = preview.copy()
+            fen = board.fen()
+            uci = variation(fen, moves)["uci"] if moves else []
+            for token in uci:
+                board.push_uci(token)
+            return {
+                "fen": fen,
+                "uci": uci,
+                **compact_position(library.inspect(board, settings)),
+            }
+
+    @server.tool(structured_output=True)
+    def get_position(ply: Ply) -> dict[str, object]:
+        """Get FEN and side to move after ply. Zero is the initial board."""
+        board = board_at(game, ply)
+        return {"fen": board.fen(), "turn": "white" if board.turn else "black"}
+
+    @server.tool(structured_output=True)
+    def get_game_moves(
+        offset: Ply = 0, limit: Annotated[int, Field(ge=1, le=24)] = 12
+    ) -> dict[str, object]:
+        """Read a page of mainline moves. Offset is the number of skipped half-moves."""
+        return {
+            "moves": [
+                move_summary(row)
+                for row in (report or game["moves"])[offset : offset + limit]
+            ]
+        }
+
+    @server.tool(structured_output=True)
+    def analyze_move(ply: Annotated[int, Field(ge=1, le=400)]) -> dict[str, object]:
+        """Get the played move with evaluations and alternatives before and after it."""
+        board = board_at(game, ply)
+        if report:
+            row = report[ply - 1]
+        else:
+            after = library.inspect(board, settings)
+            board.pop()
+            move = game["moves"][ply - 1]
+            row = decorated(
+                {
+                    **move,
+                    **compare(library.inspect(board, settings), after, move["color"]),
+                }
+            )
+        return {
+            **move_summary(row),
+            "before": compact_position(row["before"]),
+            "after": compact_position(row["after"]),
+        }
+
+    @server.tool(structured_output=True)
+    def get_best_moves(ply: Ply) -> dict[str, object]:
+        """Get Stockfish candidate lines from the board after this ply."""
+        board = board_at(game, ply)
+        result = (
+            (report[ply - 1]["after"] if ply else report[0]["before"])
+            if report
+            else library.inspect(board, settings)
+        )
+        info = compact_position(result)
+        variants = [
+            {
+                "ply": ply,
+                "fen": board.fen(),
+                "uci": line["pv_uci"],
+                "label": " ".join(line["pv_san"][:5]),
+            }
+            for line in info["lines"]
+            if line["pv_uci"]
+        ]
+        return {
+            "ply": ply,
+            "side_to_move": "white" if board.turn else "black",
+            "best_next_move": info["lines"][0]["pv_san"][0] if variants else None,
+            "variants": variants,
+            "first_move_facts": next_move_facts(
+                board, info["lines"][0] if info["lines"] else None
+            ),
+            **info,
+        }
+
+    @server.tool(structured_output=True)
+    def validate_variation(ply: Ply, moves: Moves) -> dict[str, object]:
+        """Check SAN or UCI legality from the board, including a one-move capture."""
+        board = board_at(game, ply)
+        return variation(board.fen(), moves)
+
+    @server.tool(structured_output=True)
+    def analyze_alternative(ply: Ply, moves: Moves) -> dict[str, object]:
+        """Verify and analyze an alternative line from the board after ply. Use ply-1 to replace a played move."""
+        board = board_at(game, ply)
+        fen = board.fen()
+        uci = variation(fen, moves)["uci"]
+        reference = compact_position(library.inspect(board, settings))
+        san = [board.san_and_push(board.parse_uci(token)) for token in uci]
+        return {
+            "ply": ply,
+            "alternative_san": san,
+            "fen_after_alternative": board.fen(),
+            "before_alternative": reference,
+            "after_alternative": compact_position(library.inspect(board, settings)),
+            "variants": [{"ply": ply, "fen": fen, "uci": uci, "label": " ".join(san)}],
+        }
+
+    @server.tool(structured_output=True)
+    def analyze_game() -> dict[str, object]:
+        """Get whole-game statistics and top critical moves. Uses stored analysis when available."""
+        if report is None and len(game["moves"]) > 80:
+            return {
+                "error": "Для длинной партии сначала запусти анализ на панели Stockfish."
+            }
+        rows = (
+            report
+            if report is not None
+            else [
+                decorated(row)
+                for row in library.report(
+                    game, settings.model_copy(update={"depth": 8, "seconds": 0.1})
+                )
+            ]
+        )
+        moments = set(critical(rows))
+        summary = {}
+        for color in ("white", "black"):
+            side = [row for row in rows if row["color"] == color]
+            losses = [row["cpl"] for row in side if row["cpl"] is not None]
+            top = sorted(
+                (
+                    row
+                    for row in side
+                    if row["ply"] in moments or row["quality"] == "miss"
+                ),
+                key=lambda row: (row["cpl"] is None, row["cpl"] or 0),
+                reverse=True,
+            )[:5]
+            summary[color] = {
+                "average_cpl": round(sum(losses) / len(losses), 1) if losses else None,
+                "moves": len(side),
+                "critical": [move_summary(row) for row in top],
+            }
+        return {"mode": mode if report else "quick", "statistics": summary}
+
+    @server.tool(structured_output=True)
+    def verify_exercise(ply: Ply, answer: Moves, expected: Moves) -> dict[str, object]:
+        """Validate an exercise answer against an explicitly supplied answer line."""
+        return check_exercise_solution(board_at(game, ply).fen(), answer, expected)
+
+    if material_search is not None:
+
+        @server.tool(structured_output=True)
+        def search_material(
+            query: Annotated[str, Field(min_length=1, max_length=250)],
+        ) -> dict[str, object]:
+            """Find sourced chess teaching material. Cite only returned sources."""
+            return {"results": material_search.search(query, limit=3)[:3]}
+
+    return server

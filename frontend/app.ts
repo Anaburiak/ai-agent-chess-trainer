@@ -22,6 +22,10 @@ type Move = {
   uci: string;
   cpl: number | null;
   classification: string | null;
+  quality?: string;
+  quality_label?: string;
+  player_before?: Score;
+  player_after?: Score;
   before?: Position;
   after?: Position;
 };
@@ -52,6 +56,8 @@ let game: Game | null = null,
   trainer = false;
 let preview: string[] = [],
   step = 0;
+let previewMoves: string[] = [];
+let engineBusy = false;
 const message = (s: string) => {
   el("status").textContent = s;
 };
@@ -77,7 +83,22 @@ const pieces: Record<string, string> = {
   n: "♞",
   p: "♟",
 };
-function draw(fen: string, last: string, arrow: string) {
+function badge(move?: Move) {
+  if (!move?.quality || !move.quality_label) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(ns, "svg");
+  icon.setAttribute("class", "quality");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("role", "img");
+  icon.setAttribute("aria-label", move.quality_label);
+  const title = document.createElementNS(ns, "title");
+  title.textContent = move.quality_label;
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "/quality.svg#" + move.quality);
+  icon.append(title, use);
+  return icon;
+}
+function draw(fen: string, last: string, arrow: string, move?: Move) {
   const files = "abcdefgh",
     board = el("board");
   board.replaceChildren();
@@ -115,6 +136,8 @@ function draw(fen: string, last: string, arrow: string) {
         node.append(label);
       }
     }
+    const marker = square === last.slice(2, 4) ? badge(move) : undefined;
+    if (marker) node.append(marker);
     board.append(node);
   }
   const line = el("arrow").querySelector("line")!;
@@ -141,16 +164,12 @@ function navigate(n: number) {
   if (!game) return;
   if (preview.length) step = Math.max(0, Math.min(preview.length - 1, n));
   else ply = Math.max(0, Math.min(game.moves.length, n));
-  clearCoach();
   render();
 }
 function render() {
   refreshCoach();
   el("overview").hidden = !rows.some((m) => m.before);
   el("moveCount").textContent = rows.length ? rows.length + " полуходов" : "";
-  el("prompts")
-    .querySelectorAll<HTMLButtonElement>("button")
-    .forEach((b) => (b.disabled = !game || !!preview.length || engineBusy));
   el("topPlayer").textContent =
     game?.metadata[flipped ? "white" : "black"] || "";
   el("bottomPlayer").textContent =
@@ -179,6 +198,7 @@ function render() {
     fen,
     preview.length ? "" : move?.uci || "",
     preview.length ? "" : line?.pv_uci[0] || "",
+    preview.length ? undefined : move,
   );
   el("counter").textContent = preview.length
     ? "Вариант " + step + "/" + (preview.length - 1)
@@ -191,7 +211,11 @@ function render() {
     move?.before && !preview.length
       ? [
           move.san,
-          move.classification,
+          move.quality_label || move.classification,
+          (move.color === "white" ? "Белые " : "Чёрные ") +
+            displayScore(move.player_before) +
+            " → " +
+            displayScore(move.player_after),
           move.cpl === null ? "" : move.cpl + " cp потери",
           "Рекомендация до хода: " + (move.before.lines[0].pv_san[0] || "—"),
         ]
@@ -229,7 +253,7 @@ function render() {
                 },
               );
               if (snapshot === revision && from === ply) {
-                clearCoach();
+                previewMoves = v.pv_uci.slice(0, 64);
                 preview = [fen, ...result.positions];
                 step = 1;
                 render();
@@ -252,9 +276,6 @@ function render() {
     else if (dy + current.offsetHeight > view.clientHeight)
       view.scrollTop += dy + current.offsetHeight - view.clientHeight;
   }
-  el<HTMLButtonElement>("ask").disabled = !!preview.length || engineBusy;
-  el<HTMLInputElement>("question").disabled =
-    el<HTMLButtonElement>("ask").disabled;
 }
 function renderHistory() {
   const view = el("history");
@@ -271,13 +292,15 @@ function renderHistory() {
       turn.append(label);
       view.append(turn);
     }
-    const b = btn(m.san + (m.cpl !== null && m.cpl > 50 ? " ?" : ""), () => {
+    const b = btn(m.san, () => {
       preview = [];
       navigate(m.ply);
     });
     b.style.gridColumn = m.color === "white" ? "2" : "3";
     b.dataset.ply = String(m.ply);
-    b.title = m.classification || m.san;
+    b.title = m.quality_label || m.classification || m.san;
+    const icon = badge(m);
+    if (icon) b.append(icon);
     turn!.append(b);
   }
   const stats = el("stats");
@@ -380,6 +403,7 @@ async function openGame(id: string) {
   if (ticket !== revision) return;
   engineBusy = false;
   game = next;
+  void openChat(id);
   rows = game.moves;
   ply = 0;
   preview = [];
@@ -434,6 +458,7 @@ async function library(id?: string) {
   else {
     ++revision;
     game = null;
+    void openChat();
     rows = [];
     el("title").textContent = "Добавьте первую партию";
     for (const key of [
@@ -552,263 +577,246 @@ el("analyze").onclick = guarded(async () => {
     await refreshStatus(ticket);
   }
 });
-type Prompt = "decision" | "line" | "exercise" | "free";
-let coachTicket = 0;
-let engineBusy = false;
-let exerciseLine: Line | undefined;
-let coachReply: { state: string; text: string } | undefined;
-
-function clearCoach() {
-  coachTicket++;
-  coachReply = undefined;
-  exerciseLine = undefined;
-  el<HTMLInputElement>("question").value = "";
-}
-
-function showCoach(state: string, text: string) {
-  el("coachState").textContent = state;
-  el("lesson").textContent = text;
-}
-
-function refreshCoach() {
-  document.body.classList.toggle(
-    "exercise",
-    !!exerciseLine && !!game && !preview.length,
-  );
-  const move = rows[ply - 1];
-  el("coachMode").textContent = trainer ? "Учебный агент" : "Локальный разбор";
-  if (!game)
-    return showCoach(
-      "На связи",
-      "Я Рок. Добавь партию — посмотрим, где игра свернула.",
-    );
-  if (preview.length)
-    return showCoach(
-      "Разбирает вариант",
-      "Листай линию стрелками. Вернёшься к партии — обсудим сыгранный ход.",
-    );
-  if (engineBusy)
-    return showCoach(
-      "Анализирует",
-      "Stockfish считает варианты. Пока он занят, можно листать партию.",
-    );
-  if (coachReply) return showCoach(coachReply.state, coachReply.text);
-  if (!move)
-    return showCoach(
-      "На связи",
-      "Я Рок. Выбери ход в записи — посмотрим, что он дал и чем пришлось заплатить.",
-    );
-  if (!move.before)
-    return showCoach(
-      "На связи",
-      "Вижу " +
-        move.san +
-        ". Запусти анализ, и сверим идею с ответом соперника.",
-    );
-  const issue = [
-    "Неточность",
-    "Ошибка",
-    "Зевок",
-    "Пропущенный мат",
-    "Допущен мат",
-  ].includes(move.classification || "");
-  showCoach(issue ? "Заметил ошибку" : "Даёт совет", decisionText(move));
-}
-
-function decisionText(move: Move) {
-  const best = move.before?.lines[0]?.pv_san[0];
-  const compare =
-    best && best !== move.san
-      ? " Вместо этого движок выбирает " + best + "."
-      : "";
-  if (move.after?.terminal === "CHECKMATE")
-    return move.san + " — мат. У соперника закончились ответы.";
-  if (move.classification === "Пропущенный мат")
-    return move.san + " выпускает форсированный мат." + compare;
-  if (move.classification === "Допущен мат")
-    return (
-      "После " + move.san + " у соперника есть форсированный мат." + compare
-    );
-  if (move.cpl !== null && move.cpl > 20)
-    return (
-      move.san +
-      " — " +
-      move.classification?.toLowerCase() +
-      ". Цена хода по оценке движка — " +
-      (move.cpl / 100).toFixed(2).replace(".", ",") +
-      " пешки." +
-      compare
-    );
-  if (best === move.san)
-    return (
-      move.san +
-      " — первый выбор Stockfish. Теперь смотри за соперника: какой ответ проверит этот ход?"
-    );
-  return (
-    move.san + " · " + (move.classification || "Ход партии") + "." + compare
-  );
-}
-
-async function askCoach(prompt: Prompt, question: string) {
-  if (!game || !question.trim()) return;
-  const ticket = ++coachTicket;
-  const move = rows[ply - 1],
-    pos = ply ? move?.after : rows[0]?.before;
-  const line = pos?.lines[0];
-  const reply = (state: string, text: string) => {
-    if (ticket !== coachTicket) return;
-    coachReply = { state, text };
-    refreshCoach();
-  };
-  if (preview.length || engineBusy) {
-    refreshCoach();
-    return;
-  }
-  if (trainer && move?.before && prompt !== "exercise" && !exerciseLine) {
-    coachReply = {
-      state: "Думает",
-      text: "Сверяю твой вопрос с этой позицией…",
-    };
-    refreshCoach();
-    try {
-      const result = await request<{
-        connected: boolean;
-        lesson?: {
-          explanation: string;
-          recommendations: string[];
-          sources: string[];
-          exercise?: { question: string };
-        };
-      }>("/api/games/" + game.game_id + "/trainer/" + ply + "?mode=" + mode(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
-      });
-      if (result.lesson) {
-        const lesson = result.lesson;
-        reply(
-          lesson.exercise ? "Предлагает упражнение" : "Даёт совет",
-          [
-            lesson.explanation,
-            ...lesson.recommendations,
-            ...lesson.sources,
-            lesson.exercise?.question,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
-      } else
-        reply(
-          "На связи",
-          "Учебный агент отключился. Открой партию заново для локального разбора.",
-        );
-    } catch {
-      reply(
-        "Связь прервалась",
-        "Ответ не дошёл. Вопрос остался в поле — попробуй ещё раз.",
-      );
-    }
-    return;
-  }
-  if (exerciseLine && prompt === "free") {
-    const input = question.trim().replace(/[+#]$/, "");
-    const correct = [
-      exerciseLine.pv_san[0].replace(/[+#]$/, ""),
-      exerciseLine.pv_uci[0],
-    ].includes(input);
-    if (correct) {
-      exerciseLine = undefined;
-      reply(
-        "Даёт совет",
-        "Точно. Это первая линия Stockfish. Теперь посмотри, чем отвечает соперник.",
-      );
-    } else
-      reply(
-        "Предлагает упражнение",
-        "Ищу первый ход сохранённой линии. Попробуй ещё раз в SAN или UCI. Кнопка «Лучший вариант» откроет ответ.",
-      );
-    return;
-  }
-  exerciseLine = undefined;
-  if (prompt === "free" && /вместо|следовало|нужно было/i.test(question))
-    prompt = "decision";
-  if (prompt === "free") {
-    if (/упражнен|задач/i.test(question)) prompt = "exercise";
-    else if (/вместо|лучши|вариант|идея/i.test(question)) prompt = "line";
-    else if (/ошиб|зевок|оцени|объясни/i.test(question)) prompt = "decision";
-    else {
-      reply(
-        "На связи",
-        "В локальном режиме я разберу ход, покажу линию или дам задачу. Выбери тему под ответом.",
-      );
-      return;
-    }
-  }
-  if (!pos) {
-    reply(
-      "Ждёт анализа",
-      "Сначала нажми «Анализировать». Тогда у нас будут оценки и варианты для этой позиции.",
-    );
-    return;
-  }
-  if (prompt === "decision") {
-    reply(
-      "Разбор хода",
-      move
-        ? decisionText(move)
-        : "Мы на старте. Выбери ход в записи — покажу его оценку.",
-    );
-    return;
-  }
-  if (!line?.pv_san.length) {
-    reply(
-      "Разбор позиции",
-      pos.terminal
-        ? "Партия здесь закончилась. Вернись на ход назад и попробуй найти продолжение."
-        : "У движка нет линии для этой позиции.",
-    );
-    return;
-  }
-  if (prompt === "exercise") {
-    exerciseLine = line;
-    reply(
-      "Предлагает упражнение",
-      "Твой ход. Как бы ты сыграл " +
-        ((ply ? move.fen_after : game.initial_fen).split(" ")[1] === "w"
-          ? "белыми"
-          : "чёрными") +
-        "? Введи первый ход линии в SAN или UCI.",
-    );
-  } else
-    reply(
-      "Даёт совет",
-      "Из позиции на доске начни с " +
-        line.pv_san[0] +
-        ". " +
-        (line.pv_san.length > 1
-          ? "Проверь продолжение: " + line.pv_san.slice(0, 6).join(" ") + "."
-          : "Это первый выбор движка."),
-    );
-}
-
-const questions: Record<string, string> = {
-  decision: "Как оценить сыгранный ход?",
-  line: "Какой лучший вариант из позиции на доске?",
-  exercise: "Дай упражнение по этой позиции.",
+type ChatVariant = { ply: number; fen: string; uci: string[]; label: string };
+type Turn = {
+  variants?: ChatVariant[];
+  question: string;
+  answer: string;
+  ply: number;
+  fen: string;
+  mode?: string;
 };
-el("prompts")
-  .querySelectorAll<HTMLButtonElement>("button")
-  .forEach((button) => {
-    button.onclick = () => {
-      const key = button.dataset.prompt!;
-      el<HTMLInputElement>("question").value = "";
-      void askCoach(key as Prompt, questions[key]);
-    };
-  });
+type ChatInput = {
+  question: string;
+  ply: number;
+  fen: string;
+  mode: string;
+  variation: string[];
+};
+type ChatEvent = {
+  type: string;
+  name?: string;
+  text?: string;
+  message?: string;
+  turn?: Turn;
+};
+declare const markdownit: typeof import("markdown-it");
+const markdown = markdownit({ html: false, linkify: false });
+markdown.disable("image");
+let chatGame: string | undefined,
+  chat: Turn[] = [],
+  draft: Turn | undefined;
+let failed: ChatInput | undefined, controller: AbortController | undefined;
+let chatReady = false;
+const question = el<HTMLTextAreaElement>("question");
+
+function renderChat() {
+  const view = el("chatLog");
+  view.replaceChildren();
+  if (!chat.length && !draft) {
+    const empty = document.createElement("p");
+    empty.textContent = trainer
+      ? "Спроси меня о любом ходе. Разберём, что произошло на доске."
+      : "Подключи Yandex AI Studio для разговора с Роком.";
+    view.append(empty);
+  }
+  for (const turn of draft ? [...chat, draft] : chat) {
+    const user = document.createElement("div");
+    user.className = "chatUser";
+    user.textContent = turn.question;
+    const context = document.createElement("small");
+    context.textContent = "Позиция · " + turn.ply + " полуход";
+    user.append(context);
+    const row = document.createElement("div");
+    row.className = "chatReply";
+    const avatar = document.createElement("img");
+    avatar.src = "/coach.svg";
+    avatar.alt = "Рок";
+    const text = document.createElement("div");
+    if (turn.answer) text.innerHTML = markdown.render(turn.answer);
+    else if (turn === draft && controller) {
+      text.className = "waiting";
+      text.textContent = "Рок думает";
+    } else text.textContent = "Ответ прерван.";
+    for (const variant of turn.variants || []) {
+      const button = btn(
+        "На доску · " + variant.label,
+        guarded(async () => {
+          const id = chatGame;
+          const result = await request<{ positions: string[] }>(
+            "/api/variation",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ fen: variant.fen, moves: variant.uci }),
+            },
+          );
+          if (id === chatGame) {
+            ply = variant.ply;
+            preview = [variant.fen, ...result.positions];
+            previewMoves = variant.uci;
+            step = 1;
+            render();
+          }
+        }),
+        "chatVariation",
+      );
+      text.append(button);
+    }
+    row.append(avatar, text);
+    view.append(user, row);
+  }
+  view.scrollTop = view.scrollHeight;
+  refreshCoach();
+}
+function refreshCoach() {
+  el("coachState").textContent = controller
+    ? "Думает"
+    : engineBusy
+      ? "Stockfish анализирует"
+      : "На связи";
+  el("coachMode").textContent = trainer ? "Yandex AI Studio" : "Чат отключён";
+  el<HTMLButtonElement>("ask").disabled =
+    !trainer || !chatReady || !!controller;
+  el<HTMLButtonElement>("clearChat").disabled = !chat.length || !!controller;
+  el("stopChat").hidden = !controller;
+  el("retryChat").hidden = !failed || !!controller;
+}
+
+async function openChat(id?: string) {
+  if (id === chatGame) return;
+  controller?.abort();
+  controller = undefined;
+  chatGame = id;
+  chat = [];
+  failed = undefined;
+  draft = undefined;
+  chatReady = false;
+  question.value = "";
+  el("chatError").textContent = "";
+  renderChat();
+  if (!id) return;
+  try {
+    const data = await request<{ messages: Turn[] }>(
+      "/api/games/" + id + "/chat",
+    );
+    if (chatGame === id) {
+      chat = data.messages;
+      chatReady = true;
+      renderChat();
+    }
+  } catch {
+    if (chatGame === id)
+      el("chatError").textContent = "История недоступна. Открой партию снова.";
+  }
+}
+async function sendChat(input: ChatInput) {
+  const id = chatGame;
+  if (!id || !trainer || !chatReady || controller) return;
+  const abort = new AbortController();
+  controller = abort;
+  failed = undefined;
+  const pending: Turn = { ...input, answer: "" };
+  draft = pending;
+  el("chatError").textContent = "";
+  renderChat();
+  try {
+    const response = await fetch("/api/games/" + id + "/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal: abort.signal,
+    });
+    if (!response.ok || !response.body) {
+      const err = await response.json();
+      throw Error(
+        typeof err.detail === "string" ? err.detail : "Запрос не выполнен.",
+      );
+    }
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream())
+      .getReader();
+    let buffer = "",
+      complete = false;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done || controller !== abort) break;
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line) continue;
+          const event: ChatEvent = JSON.parse(line);
+          if (event.type === "error") throw Error(event.message);
+          if (event.type === "reset") pending.answer = "";
+          if (event.type === "delta") pending.answer += event.text || "";
+          if (event.type === "complete" && event.turn) {
+            chat.push(event.turn);
+            draft = undefined;
+            complete = true;
+          }
+        }
+        renderChat();
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+    if (!complete && controller === abort) throw Error("Ответ прерван.");
+  } catch (error) {
+    if (controller === abort) {
+      failed = input;
+      el("chatError").textContent = abort.signal.aborted
+        ? "Ответ остановлен."
+        : error instanceof Error
+          ? error.message
+          : "Не удалось получить ответ.";
+    }
+  } finally {
+    if (controller === abort) {
+      controller = undefined;
+      renderChat();
+    }
+  }
+}
+
 el("askForm").onsubmit = (e) => {
   e.preventDefault();
-  void askCoach("free", el<HTMLInputElement>("question").value);
+  const text = question.value.trim();
+  if (!game || !text || controller || !trainer || !chatReady) return;
+  question.value = "";
+  void sendChat({
+    question: text,
+    ply,
+    mode: mode(),
+    fen: preview.length
+      ? preview[step]
+      : rows[ply - 1]?.fen_after || game.initial_fen,
+    variation: preview.length ? previewMoves.slice(0, step) : [],
+  });
 };
+question.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    el<HTMLFormElement>("askForm").requestSubmit();
+  }
+};
+el("stopChat").onclick = () => controller?.abort();
+el("retryChat").onclick = () => {
+  if (failed) void sendChat(failed);
+};
+el("clearChat").onclick = guarded(async () => {
+  const id = chatGame;
+  if (!id || !confirm("Очистить переписку по этой партии?")) return;
+  await request("/api/games/" + id + "/chat", { method: "DELETE" });
+  if (chatGame === id) {
+    chat = [];
+    draft = undefined;
+    failed = undefined;
+    el("chatError").textContent = "";
+    renderChat();
+  }
+});
 guarded(async () => {
   trainer = (await request<{ connected: boolean }>("/api/trainer")).connected;
   await library();

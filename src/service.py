@@ -11,6 +11,7 @@ from pathlib import Path
 
 import chess
 
+from src.analyzer.quality import decorated
 from src.analyzer.stockfish import analyze_game, engine_binary, engine_session, position
 from src.parser.pgn_parser import parse_file, parse_pgn
 
@@ -66,12 +67,21 @@ class Library:
         self.path = Path(
             path or os.getenv("CHESS_DB") or ROOT / "data/local/chess.sqlite3"
         )
+        source = os.getenv("CHESS_OPENING_BOOK")
+        entries = json.loads(Path(source).read_text(encoding="utf-8")) if source else []
+        self.book = {
+            (entry["fen"], entry["uci"]): entry["source"]
+            for entry in entries
+            if entry.get("source")
+        }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS reports(id TEXT, mode TEXT, key TEXT, PRIMARY KEY(id,mode));
+                CREATE TABLE IF NOT EXISTS chat(game_id TEXT PRIMARY KEY, body TEXT NOT NULL);
             """)
             if db.execute("INSERT OR IGNORE INTO state VALUES ('seeded')").rowcount:
                 game = parse_file(DEMO)["games"][0]
@@ -122,6 +132,7 @@ class Library:
         with self.db() as db:
             if not db.execute("DELETE FROM games WHERE id=?", (str(id),)).rowcount:
                 raise KeyError("Партия не найдена")
+            db.execute("DELETE FROM chat WHERE game_id=?", (str(id),))
 
     def cached(self, key):
         with self.db() as db:
@@ -130,7 +141,7 @@ class Library:
 
     @staticmethod
     def key(kind, board, moves, settings):
-        data = ["v2", kind, board, moves, settings.model_dump(), engine_key()]
+        data = ["v3", kind, board, moves, settings.model_dump(), engine_key()]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     def compute(self, key, settings, operation):
@@ -164,6 +175,17 @@ class Library:
             self.game_key(game, settings),
             settings,
             lambda engine: analyze_game(game, engine, settings, progress),
+        )
+
+    def analyzed(self, id, mode):
+        with self.db() as db:
+            row = db.execute(
+                "SELECT key FROM reports WHERE id=? AND mode=?", (str(id), mode)
+            ).fetchone()
+        return (
+            [decorated(move, self.book) for move in self.cached(row[0])]
+            if row
+            else None
         )
 
     def inspect(self, board, settings):

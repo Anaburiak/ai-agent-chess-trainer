@@ -99,6 +99,9 @@ def position(board, engine, settings):
     return {
         "lines": lines,
         "terminal": outcome.termination.name if outcome else None,
+        "depth": min((info.get("depth", 0) for info in infos), default=0)
+        if not outcome
+        else 0,
         "engine": engine.id["name"],
         "settings": settings.model_dump(),
     }

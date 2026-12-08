@@ -10,6 +10,7 @@ def test_yandex_contract(monkeypatch):
     monkeypatch.setenv("YANDEX_API_KEY", "fixture")
     monkeypatch.setenv("YANDEX_FOLDER_ID", "folder")
     monkeypatch.setenv("YANDEX_MODEL", "test-model")
+    monkeypatch.setenv("YANDEX_RPM", "6")
     trainer = configured_trainer()
 
     def post(url, *, headers, json: dict, timeout):

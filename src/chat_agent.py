@@ -1,0 +1,215 @@
+"""Yandex streaming and bounded MCP tool calling for Rok."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+from mcp.server.mcpserver.exceptions import ToolError
+
+from src.coach_tools import compact_position, move_summary, next_move_facts
+from src.yandex_trainer import ENDPOINT
+
+SYSTEM = Path(__file__).with_name("rok.md").read_text(encoding="utf-8")
+MAX_TOOL_CALLS = 6
+MAX_ROUNDS = 4
+
+
+def payload(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def context_for(game, board, ply, mode, report):
+    moves = game["moves"]
+    context = {
+        "ply": ply,
+        "fen": board.fen(),
+        "side_to_move": "white" if board.turn else "black",
+        "mode": mode,
+        "plies": len(moves),
+        "metadata": {
+            key: (game["metadata"].get(key) or "")[:120]
+            for key in ("white", "black", "result", "eco", "event")
+        },
+        "nearby": [move_summary(row) for row in moves[max(0, ply - 3) : ply + 3]],
+    }
+    if report:
+        if ply:
+            context["last_played_move"] = move_summary(report[ply - 1])
+            context["last_played_move"]["best_before_that_move"] = context[
+                "last_played_move"
+            ].pop("best_move_san")
+        context["current_board_analysis"] = compact_position(
+            report[ply - 1]["after"] if ply else report[0]["before"]
+        )
+        lines = context["current_board_analysis"]["lines"]
+        context["first_move_facts"] = next_move_facts(
+            board, lines[0] if lines else None
+        )
+    return context
+
+
+def messages_for(context, history, question):
+    messages = [{"role": "system", "content": SYSTEM}]
+    # Keep the latest complete exchanges and a bounded extract of older questions.
+    older = [
+        f"ply {turn['ply']}: {turn['question'][:110]}"
+        for turn in history[:-4]
+        if turn.get("answer")
+    ]
+    if older:
+        messages.append(
+            {
+                "role": "user",
+                "content": "Темы предыдущих вопросов: " + "; ".join(older[-10:]),
+            }
+        )
+    for turn in history[-4:]:
+        messages.extend(
+            [
+                {
+                    "role": "user",
+                    "content": payload(
+                        {
+                            "ply": turn["ply"],
+                            "fen": turn["fen"],
+                            "question": turn["question"][:700],
+                            "board_evidence": turn.get("board_evidence"),
+                        }
+                    ),
+                },
+                {"role": "assistant", "content": turn["answer"][:1000]},
+            ]
+        )
+    messages.append(
+        {
+            "role": "user",
+            "content": payload({"position": context, "question": question}),
+        }
+    )
+    return messages
+
+
+async def run_agent(provider, server, messages):
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.input_schema,
+            },
+        }
+        for t in await server.list_tools()
+    ]
+    calls = 0
+    totals = {"prompt_tokens": 0, "completion_tokens": 0}
+    async with httpx.AsyncClient(timeout=30) as client:
+        for index in range(MAX_ROUNDS):
+            body = {
+                **provider.generation_options(),
+                "messages": messages,
+                "max_tokens": provider.max_output_tokens,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+            if index < MAX_ROUNDS - 1 and calls < MAX_TOOL_CALLS:
+                body.update(tools=tools, tool_choice="auto")
+            provider.reserve_request()
+            tool_calls = {}
+            answer = []
+            ended = False
+            async with client.stream(
+                "POST", ENDPOINT, headers=provider.headers(), json=body
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        ended = True
+                        break
+                    chunk = json.loads(data)
+                    for key in totals:
+                        totals[key] += (chunk.get("usage") or {}).get(key, 0) or 0
+                    for choice in chunk.get("choices", []):
+                        ended |= choice.get("finish_reason") is not None
+                        delta = choice.get("delta") or {}
+                        if value := delta.get("content"):
+                            answer.append(value)
+                            yield {"type": "delta", "text": value}
+                        for call in delta.get("tool_calls", []):
+                            entry = tool_calls.setdefault(
+                                call["index"],
+                                {
+                                    "id": "",
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                },
+                            )
+                            entry["id"] += call.get("id") or ""
+                            for key in ("name", "arguments"):
+                                entry["function"][key] += (
+                                    call.get("function") or {}
+                                ).get(key) or ""
+            if not ended:
+                raise RuntimeError("Поток ответа прервался.")
+            if not tool_calls:
+                if not "".join(answer).strip():
+                    raise RuntimeError("Модель вернула пустой ответ.")
+                yield {"type": "complete", "usage": totals}
+                return
+            if len(tool_calls) > MAX_TOOL_CALLS - calls or index == MAX_ROUNDS - 1:
+                raise RuntimeError("Рок исчерпал лимит инструментов для этого вопроса.")
+            if answer:
+                yield {"type": "reset"}
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": "".join(answer) or None,
+                    "tool_calls": list(tool_calls.values()),
+                }
+            )
+            for entry in tool_calls.values():
+                calls += 1
+                name = entry["function"]["name"]
+                yield {"type": "tool", "name": name}
+                try:
+                    args = json.loads(entry["function"]["arguments"] or "{}")
+                    # MCP sync handlers run off the ASGI loop. Stockfish keeps its own slot and timeout.
+                    result = await asyncio.to_thread(
+                        lambda name=name, args=args: asyncio.run(
+                            server.call_tool(name, args)
+                        )
+                    )
+                    data = result.structured_content
+                    if isinstance(data, dict) and data.get("variants"):
+                        yield {"type": "variants", "items": data["variants"]}
+                        data = {
+                            key: value
+                            for key, value in data.items()
+                            if key != "variants"
+                        }
+                    content = payload(data)
+                    if len(content) > 9000:
+                        content = payload(
+                            {
+                                "error": "Результат слишком большой. Запроси меньший диапазон."
+                            }
+                        )
+                except (ToolError, ValueError, TypeError) as exc:
+                    cause = exc.__cause__
+                    content = payload(
+                        {
+                            "error": str(
+                                cause
+                                if isinstance(cause, (ValueError, RuntimeError))
+                                else exc
+                            )[:220]
+                        }
+                    )
+                messages.append(
+                    {"role": "tool", "tool_call_id": entry["id"], "content": content}
+                )
+    raise RuntimeError("Рок исчерпал лимит шагов для этого вопроса.")

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.analyzer.stockfish import profile
+from src.chat_api import create_chat_router
 from src.parser.pgn_parser import MAX_BYTES
 from src.service import Library, parse_board
 from src.trainer import Trainer, evidence
@@ -31,17 +32,13 @@ class Question(BaseModel):
     question: str = Field(default="", max_length=1000)
 
 
-def create_app(path=None, trainer: Trainer | None = None):
+def create_app(path=None, trainer: Trainer | None = None, material_search=None):
     lock = threading.RLock()
     active = {}
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.library = Library(path)
-        with app.state.library.db() as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS reports(id TEXT, mode TEXT, key TEXT, PRIMARY KEY(id,mode))"
-            )
         with ThreadPoolExecutor(max_workers=1) as pool:
             app.state.pool = pool
             yield
@@ -176,7 +173,7 @@ def create_app(path=None, trainer: Trainer | None = None):
                 return active.copy()
             key = saved(id, mode)
         return (
-            {"status": "complete", "moves": lib().cached(key)}
+            {"status": "complete", "moves": lib().analyzed(id, mode)}
             if key
             else {"status": "idle"}
         )
@@ -187,7 +184,7 @@ def create_app(path=None, trainer: Trainer | None = None):
         if not 1 <= ply <= len(game["moves"]):
             raise ValueError("Полуход вне партии")
         key = saved(id, mode)
-        rows = lib().cached(key) if key else game["moves"]
+        rows = lib().analyzed(id, mode) if key else game["moves"]
         return rows[ply - 1]
 
     @app.post("/api/games/{id}/trainer/{ply}")
@@ -204,6 +201,7 @@ def create_app(path=None, trainer: Trainer | None = None):
             "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
         }
 
+    app.include_router(create_chat_router(lib, trainer, material_search))
     app.mount(
         "/",
         StaticFiles(directory=Path(__file__).with_name("web"), html=True),

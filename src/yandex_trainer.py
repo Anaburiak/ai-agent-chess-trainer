@@ -16,23 +16,38 @@ ENDPOINT = "https://ai.api.cloud.yandex.net/v1/chat/completions"
 
 
 class YandexTrainer:
-    def __init__(self, key, folder, model):
+    def __init__(self, key, folder, model, rpm=12, max_output_tokens=550):
         self._key = key
         self.folder = folder
         self.model = model
+        self.rpm = rpm
+        self.max_output_tokens = max_output_tokens
         self._lock = threading.Lock()
         self._calls = deque()
 
-    def explain(self, evidence: dict, question: str) -> Lesson:
+    def headers(self):
+        return {
+            "Authorization": f"Api-Key {self._key}",
+            "OpenAI-Project": self.folder,
+            "x-data-logging-enabled": "false",
+        }
+
+    def generation_options(self):
+        return {"model": f"gpt://{self.folder}/{self.model}", "temperature": 0.25}
+
+    def reserve_request(self):
         now = time.monotonic()
         with self._lock:
             while self._calls and now - self._calls[0] >= 60:
                 self._calls.popleft()
-            if len(self._calls) >= 6:
+            if len(self._calls) >= self.rpm:
                 raise RuntimeError(
                     "Достигнут лимит запросов к тренеру. Повторите через минуту."
                 )
             self._calls.append(now)
+
+    def explain(self, evidence: dict, question: str) -> Lesson:
+        self.reserve_request()
         context = {"question": question, "move": evidence["move"]}
         prompt = (
             "Ты Рок, шахматный тренер. "
@@ -88,5 +103,13 @@ def configured_trainer():
 
     key, folder = setting("YANDEX_API_KEY"), setting("YANDEX_FOLDER_ID")
     if key and folder:
-        return YandexTrainer(key, folder, setting("YANDEX_MODEL", "yandexgpt-5.1"))
+        return YandexTrainer(
+            key,
+            folder,
+            setting("YANDEX_MODEL", "yandexgpt-5.1"),
+            rpm=max(1, min(60, int(setting("YANDEX_RPM", "12")))),
+            max_output_tokens=max(
+                100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "550")))
+            ),
+        )
     return None

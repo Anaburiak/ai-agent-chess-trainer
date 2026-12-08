@@ -119,21 +119,22 @@
               <i></i><strong id="coachState">На связи</strong
               ><small id="coachMode">Локальный разбор</small>
             </div>
-            <p id="lesson" aria-live="polite"></p>
-            <div id="prompts">
-              <button data-prompt="decision">Оценить ход</button
-              ><button data-prompt="line">Лучший вариант</button
-              ><button data-prompt="exercise">Упражнение</button>
+            <div id="chatLog" role="log" aria-label="Диалог с Роком"></div>
+            <p id="chatError" role="status"></p>
+            <div class="chatActions">
+              <button id="retryChat" hidden>Повторить</button
+              ><button id="clearChat" type="button">Очистить диалог</button>
             </div>
             <form id="askForm">
-              <input
+              <textarea
                 id="question"
+                rows="2"
                 maxlength="1000"
                 placeholder="Вопрос Року…"
                 aria-label="Вопрос тренеру"
-              /><button id="ask" aria-label="Спросить" title="Спросить">
-                ↑
-              </button>
+              ></textarea>
+              <button id="stopChat" type="button" hidden>Стоп</button>
+              <button id="ask" aria-label="Спросить" title="Спросить">↑</button>
             </form>
           </div>
         </article>
@@ -176,6 +177,7 @@
       <p id="importError" role="alert"></p>
       <button id="submit" class="primary">Импортировать</button>
     </dialog>
+    <script src="/markdown-it.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

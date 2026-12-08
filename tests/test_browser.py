@@ -1,5 +1,6 @@
 """Optional real-browser integration. Install Playwright and its Chromium first."""
 
+import json
 import os
 import socket
 import subprocess
@@ -72,22 +73,10 @@ def test_browser_workflow(tmp_path):
                     page.wait_for_selector(
                         '#status:text("Анализ сохранён")', timeout=30000
                     )
-                    solution = (
-                        page.locator("#variants button")
-                        .first.inner_text()
-                        .split(" · ")[-1]
-                    )
-                    page.locator('[data-prompt="exercise"]').click()
-                    assert (
-                        page.locator("#coachState").inner_text()
-                        == "Предлагает упражнение"
-                    )
-                    assert not page.locator("#arrow").is_visible()
-                    page.locator("#question").fill(solution)
-                    page.locator("#question").press("Enter")
-                    assert "Точно." in page.locator("#lesson").inner_text()
-                    page.locator('[data-prompt="line"]').click()
-                    assert solution in page.locator("#lesson").inner_text()
+                    page.locator("[data-ply='1'] .quality").wait_for()
+                    page.locator("[data-ply='1']").click()
+                    assert page.locator("#board .quality").count() == 1
+                    page.locator("#first").click()
                     page.locator("#variants button").first.click()
                     page.wait_for_selector("#back:visible")
                     page.locator("#back").click()
@@ -100,28 +89,46 @@ def test_browser_workflow(tmp_path):
                         "**/api/trainer",
                         lambda route: route.fulfill(json={"connected": True}),
                     )
-                    pending = []
+
+                    def mock_chat(route):
+                        body = route.request.post_data_json
+                        assert (
+                            body["ply"] == 1
+                            and body["question"] == "Как оценить ход?\nПоясни."
+                        )
+                        turn = {
+                            "answer": "**Проверенный ответ**",
+                            "question": body["question"],
+                            "ply": 1,
+                            "fen": body["fen"],
+                        }
+                        route.fulfill(
+                            content_type="application/x-ndjson",
+                            body=json.dumps(
+                                {"type": "delta", "text": "**Проверенный ответ**"}
+                            )
+                            + "\n"
+                            + json.dumps({"type": "complete", "turn": turn})
+                            + "\n",
+                        )
+
                     page.route(
-                        "**/trainer/*?mode=*", lambda route: pending.append(route)
+                        "**/api/games/*/chat",
+                        lambda route: (
+                            mock_chat(route)
+                            if route.request.method == "POST"
+                            else route.continue_()
+                        ),
                     )
                     page.reload()
                     page.wait_for_selector('#status:text("Анализ сохранён")')
                     page.locator("[data-ply='1']").click()
                     page.locator("#question").fill("Как оценить ход?")
-                    page.locator("#ask").click()
-                    page.wait_for_selector('#coachState:text("Думает")')
-                    page.wait_for_timeout(100)
-                    pending.pop().fulfill(
-                        json={
-                            "connected": True,
-                            "lesson": {
-                                "explanation": "Проверенный ответ агента",
-                                "sources": [],
-                                "recommendations": [],
-                            },
-                        }
-                    )
-                    page.wait_for_selector('#lesson:text("Проверенный ответ агента")')
+                    page.locator("#question").press("Shift+Enter")
+                    page.locator("#question").press("End")
+                    page.keyboard.insert_text("Поясни.")
+                    page.locator("#question").press("Enter")
+                    page.wait_for_selector('#chatLog strong:text("Проверенный ответ")')
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"
@@ -134,7 +141,7 @@ def test_browser_workflow(tmp_path):
                     lambda route: route.fulfill(json={"connected": True}),
                 )
                 page.reload()
-                page.wait_for_selector("#coachMode:text('Учебный агент')")
+                page.wait_for_selector("#coachMode:text('Yandex AI Studio')")
                 assert page.get_by_role("button", name="Спросить").is_enabled()
                 assert not errors
                 browser.close()
