@@ -1,12 +1,14 @@
-from pydantic import BaseModel, Field, model_validator, ConfigDict
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import Self
-from uuid import uuid4, UUID
+
 from .game_metadata import GameMetaData
 from .move import Move
 
 
 class GameReport(BaseModel):
-    model_config = ConfigDict(extra='forbid')
+    model_config = ConfigDict(extra="forbid")
     game_id: UUID = Field(default_factory=lambda: uuid4())
     metadata: GameMetaData
     moves: list[Move] = Field(min_length=1)

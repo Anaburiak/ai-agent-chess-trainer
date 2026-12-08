@@ -1,8 +1,8 @@
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GameMetaData(BaseModel):
-    model_config = ConfigDict(extra='forbid')
+    model_config = ConfigDict(extra="forbid")
     white: str | None = Field(default="Unknown")
     black: str | None = Field(default="Unknown")
     white_elo: int | None = Field(default=None)

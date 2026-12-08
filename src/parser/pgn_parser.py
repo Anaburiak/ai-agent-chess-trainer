@@ -11,7 +11,13 @@ from analyzer.stockfish import analyze_move
 
 REPORTS_DIR = BASE_DIR / "data" / "processed_games"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-ENGINE_PATH = BASE_DIR / "analyzer" / "stockfish-windows-x86-64-universal" / "stockfish" / "stockfish-windows-x86-64-universal.exe"
+ENGINE_PATH = (
+    BASE_DIR
+    / "analyzer"
+    / "stockfish-windows-x86-64-universal"
+    / "stockfish"
+    / "stockfish-windows-x86-64-universal.exe"
+)
 
 
 def load_game_report(file) -> dict:
@@ -135,8 +141,12 @@ def analyze_pgn(
                     "metadata": {
                         "white": game.headers.get("White", None),
                         "black": game.headers.get("Black", None),
-                        "white_elo": int(game.headers.get("WhiteElo")) if game.headers.get("WhiteElo") is not None else None,
-                        "black_elo": int(game.headers.get("BlackElo")) if game.headers.get("BlackElo") is not None else None,
+                        "white_elo": int(game.headers.get("WhiteElo"))
+                        if game.headers.get("WhiteElo") is not None
+                        else None,
+                        "black_elo": int(game.headers.get("BlackElo"))
+                        if game.headers.get("BlackElo") is not None
+                        else None,
                         "result": game.headers.get("Result", None),
                         "eco": game.headers.get("ECO", None),
                         "date": game.headers.get("Date", None),
@@ -159,9 +169,13 @@ def analyze_pgn(
 
                     fen_after = board.fen()  # Получаем FEN после хода
 
-                    cpl_score, best_move_uci, best_move_san, classification, analysis_status = (
-                        analyze_move(fen_before, fen_after, color, engine)
-                    )
+                    (
+                        cpl_score,
+                        best_move_uci,
+                        best_move_san,
+                        classification,
+                        analysis_status,
+                    ) = analyze_move(fen_before, fen_after, color, engine)
 
                     parsed_pgn["moves"].append(
                         {
@@ -197,5 +211,10 @@ def analyze_pgn(
     finally:
         engine.quit()
 
-analyze_pgn(r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn")
-analyze_pgn(r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\b_Deep Fritz 10 - Kramnik,V (2750) [D10] Man vs Machine Bonn, Germany (2), 27.11.2006.pgn")
+
+analyze_pgn(
+    r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn"
+)
+analyze_pgn(
+    r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\b_Deep Fritz 10 - Kramnik,V (2750) [D10] Man vs Machine Bonn, Germany (2), 27.11.2006.pgn"
+)

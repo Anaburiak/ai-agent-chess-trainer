@@ -51,5 +51,3 @@ def analyze_move(
         best_move_san = None
     best_move_san = board_before.san(chess.Move.from_uci(best_move_uci))
     return cpl_score, best_move_uci, str(best_move_san), classification, analysis_status
-
-
