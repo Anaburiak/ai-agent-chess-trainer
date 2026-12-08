@@ -1,13 +1,14 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class GameMetaData(BaseModel):
-    white: str | None
-    black: str | None
+    model_config = ConfigDict(extra='forbid')
+    white: str | None = Field(default="Unknown")
+    black: str | None = Field(default="Unknown")
     white_elo: int | None = Field(default=None)
     black_elo: int | None = Field(default=None)
     result: str
-    eco: str = Field(default=None)
-    source: str = Field(default=None)
-    date: str = Field(default=None)
-    event: str = Field(default=None)
+    eco: str | None = Field(default="Unknown")
+    source: str | None = Field(default="Unknown")
+    date: str | None = Field(default="Unknown")
+    event: str | None = Field(default="Unknown")
