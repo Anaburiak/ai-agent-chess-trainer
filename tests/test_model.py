@@ -89,6 +89,8 @@ def test_move():
 
 
 def test_correct_game(tmp_path):
-    path = tmp_path / 'report.json'
-    path.write_text(example_model.model_dump_json(), encoding='utf-8')
-    assert Example.model_validate_json(path.read_text(encoding='utf-8')) == example_model
+    path = tmp_path / "report.json"
+    path.write_text(example_model.model_dump_json(), encoding="utf-8")
+    assert (
+        Example.model_validate_json(path.read_text(encoding="utf-8")) == example_model
+    )

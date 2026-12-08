@@ -1,205 +1,146 @@
+"""Read standard chess mainlines without starting an engine."""
+
+import io
 import json
-import os
-import sys
+import re
 from pathlib import Path
 from uuid import uuid4
 
-import chess.engine
-
-# # Поднимаемся на 2 уровня вверх от текущего файла (parser -> src) и добавляем в пути
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
+import chess
 import chess.pgn
 
-from analyzer.stockfish import analyze_move
+from src.models.game_metadata import GameMetaData
+from src.models.game_report import Example
+from src.models.move import Move
 
-REPORTS_DIR = (
-    Path(r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data")
-    / "processed_games"
-)
-REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-
-engine_path = r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\src\analyzer\stockfish-windows-x86-64-universal\stockfish\stockfish-windows-x86-64-universal.exe"
+REPORTS_DIR = Path(__file__).resolve().parents[2] / "data" / "processed_games"
+MAX_BYTES = 512_000
+MAX_GAMES = 20
+MAX_PLIES = 400
 
 
 def load_game_report(file) -> dict:
-    with open(file, "r", encoding="utf-8") as f:
-        game_report = json.load(f)
-        result = {
-            "game_id": game_report["game_id"],
-            "metadata": game_report["metadata"],
-            "white": game_report["metadata"].get("white"),
-            "black": game_report["metadata"].get("black"),
-            "result": game_report["metadata"].get("result"),
-            "moves_list": game_report["moves"],
-        }
-        return result
+    report = json.loads(Path(file).read_text(encoding="utf-8"))
+    return {
+        "game_id": report["game_id"],
+        "metadata": report["metadata"],
+        **{k: report["metadata"].get(k) for k in ("white", "black", "result")},
+        "moves_list": report["moves"],
+    }
 
 
 def validate_game_report(load_game_result: dict) -> bool:
-    game_id_exist = (
-        bool(load_game_result.get("game_id"))
-        if isinstance(load_game_result.get("game_id"), str)
-        else False
-    )
-    metadata_exist = (
-        bool(load_game_result.get("metadata"))
-        if isinstance(load_game_result.get("metadata"), dict)
-        else False
-    )
-    white_exist = (
-        bool(load_game_result.get("white"))
-        if isinstance(load_game_result.get("white"), str)
-        else False
-    )
-    black_exist = (
-        bool(load_game_result.get("black"))
-        if isinstance(load_game_result.get("black"), str)
-        else False
-    )
-    result_exist = (
-        bool(load_game_result.get("result"))
-        if isinstance(load_game_result.get("result"), str)
-        else False
-    )
-    moves_is_list = (
-        bool(load_game_result.get("moves_list"))
-        if isinstance(load_game_result.get("moves_list"), list)
-        else False
-    )
-    fen_before_exist = all(
-        [
-            True
-            if move.get("fen_before") and move.get("fen_before") is not None
-            else False
-            for move in load_game_result["moves_list"]
-        ]
-    )
-    fen_after_exist = all(
-        [
-            True
-            if move.get("fen_after") and move.get("fen_after") is not None
-            else False
-            for move in load_game_result["moves_list"]
-        ]
-    )
-    san_exists = all(
-        [
-            True if move.get("san") and move.get("san") is not None else False
-            for move in load_game_result.get("moves_list")
-        ]
-    )
-    uci_exists = all(
-        [
-            True if move.get("uci") and move.get("uci") is not None else False
-            for move in load_game_result.get("moves_list")
-        ]
-    )
-    ply_exists = all(
-        [
-            True if move.get("ply") == i else False
-            for i, move in enumerate(load_game_result.get("moves_list"), start=1)
-        ]
-    )
-    # последовательность нарушена
-    return all(
-        [
-            game_id_exist,
-            metadata_exist,
-            white_exist,
-            black_exist,
-            result_exist,
-            moves_is_list,
-            fen_before_exist,
-            fen_after_exist,
-            san_exists,
-            uci_exists,
-            ply_exists,
-        ]
-    )
-
-
-def analyze_pgn(
-    file_path, reports_dir=REPORTS_DIR, engine_path=engine_path
-) -> list[dict]:
-    engine = chess.engine.SimpleEngine.popen_uci(engine_path)
     try:
-        with open(file_path, encoding="utf-8-sig") as pgn:
-            parsed_games = []
-            while True:
-                game = chess.pgn.read_game(pgn)
-                if game is None:
-                    break
-                if game.errors:
-                    print(f"Ошибки при чтении PGN: {game.errors}")
-                    continue
-                board = game.board()
-                if not board.is_valid():
-                    print("Invalid starting position")
-                    continue
-                game_id = str(uuid4())
-                parsed_pgn = {
-                    "game_id": game_id,
-                    "metadata": {
-                        "white": game.headers.get("White", None),
-                        "black": game.headers.get("Black", None),
-                        "white_elo": game.headers.get("WhiteElo", None),
-                        "black_elo": game.headers.get("BlackElo", None),
-                        "result": game.headers.get("Result", None),
-                        "eco": int(game.headers.get("ECO", None)),
-                        "date": game.headers.get("Date", None),
-                        "source": game.headers.get("Source", "Unknown Source"),
-                        "event": game.headers.get("Event", "Unknown Event"),
-                    },
-                    "moves": [],
-                }
-                for node in game.mainline():
-                    if node.move not in board.legal_moves:
-                        raise ValueError(f"Illegal move: {node.move}")
+        Example.model_validate(
+            {**load_game_result, "moves": load_game_result["moves_list"]}
+        )
+        return all(
+            load_game_result.get(k) for k in ("white", "black", "result")
+        ) and all(
+            m.get(k)
+            for m in load_game_result["moves_list"]
+            for k in ("fen_before", "fen_after", "san", "uci")
+        )
+    except (ValueError, KeyError, TypeError):
+        return False
 
-                    move_number = board.fullmove_number
-                    color = "white" if board.turn else "black"
-                    san = board.san(node.move)
-                    uci = node.move.uci()
-                    fen_before = board.fen()  # Получаем FEN до хода
 
-                    board.push(node.move)  # Делаем ход на доске
+def _rating(value):
+    return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else None
 
-                    fen_after = board.fen()  # Получаем FEN после хода
 
-                    cpl_score, best_move_uci, best_move_san, classification = (
-                        analyze_move(fen_before, fen_after, color, engine)
-                    )
+def _parse(game, original):
+    if game.errors:
+        raise ValueError(str(game.errors[0]))
+    # python-chess skips unrecognised tokens. Reject leftover movetext explicitly.
+    body = re.sub(
+        r"(?m)^\s*\[[^\n]*\]\s*$|(?m:^[%;][^\n]*)|\{[^}]*\}|;[^\n]*", " ", original
+    )
+    remainder = chess.pgn.MOVETEXT_REGEX.sub(" ", body)
+    if re.sub(r"\d+\.+|[+#\s.]", "", remainder):
+        raise ValueError("Неизвестный текст в записи ходов")
+    board = game.board()
+    if type(board) is not chess.Board or board.chess960 or not board.is_valid():
+        raise ValueError("Недопустимая начальная позиция или вариант шахмат")
+    headers = game.headers
+    metadata = GameMetaData(
+        white=headers.get("White", "?"),
+        black=headers.get("Black", "?"),
+        white_elo=_rating(headers.get("WhiteElo")),
+        black_elo=_rating(headers.get("BlackElo")),
+        result=headers.get("Result", "*"),
+        eco=headers.get("ECO"),
+        event=headers.get("Event"),
+        date=headers.get("Date"),
+        source=headers.get("Source"),
+    )
+    initial = board.fen()
+    moves = []
+    for ply, move in enumerate(game.mainline_moves(), 1):
+        if ply > MAX_PLIES or move not in board.legal_moves:
+            raise ValueError("Превышен лимит полуходов или встретился нелегальный ход")
+        fields = dict(
+            ply=ply,
+            move_number=board.fullmove_number,
+            color="white" if board.turn else "black",
+            san=board.san(move),
+            uci=move.uci(),
+            fen_before=board.fen(),
+        )
+        board.push(move)
+        moves.append(Move(**fields, fen_after=board.fen()).model_dump())
+    if not moves and not re.search(r"(?m)^\s*\[", original):
+        raise ValueError("В записи нет партии")
+    return dict(
+        game_id=str(uuid4()),
+        initial_fen=initial,
+        metadata=metadata.model_dump(),
+        moves=moves,
+    )
 
-                    parsed_pgn["moves"].append(
-                        {
-                            "ply": node.ply(),
-                            "move_number": move_number,
-                            "color": color,
-                            "san": san,
-                            "uci": uci,
-                            "fen_before": fen_before,
-                            "fen_after": fen_after,
-                            "cpl": cpl_score,
-                            "classification": classification,
-                            "best_move_uci": best_move_uci,
-                            "best_move_san": best_move_san,
-                        }
-                    )
-                parsed_games.append(parsed_pgn)
-                out = reports_dir / f"game_report_{game_id}.json"
-                out.write_text(
-                    json.dumps(parsed_pgn, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
+
+def parse_pgn(text: str) -> dict:
+    if len(text.encode("utf-8")) > MAX_BYTES or not text.strip():
+        raise ValueError("Введите PGN размером до 512 КБ")
+    text = text.lstrip("\ufeff")
+    stream = io.StringIO(text)
+    games, errors = [], []
+    while True:
+        start = stream.tell()
+        game = chess.pgn.read_game(stream)
+        if game is None:
+            break
+        number = len(games) + len(errors) + 1
+        if number > MAX_GAMES:
+            raise ValueError("За один импорт можно добавить до 20 партий")
+        try:
+            games.append(_parse(game, text[start : stream.tell()]))
+        except ValueError as exc:
+            errors.append({"game": number, "message": str(exc)})
+    return {"games": games, "errors": errors}
+
+
+def parse_file(path):
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("PGN превышает 512 КБ")
+    return parse_pgn(data.decode("utf-8-sig"))
+
+
+def analyze_pgn(file_path, reports_dir=REPORTS_DIR, engine_path=None) -> list[dict]:
+    from src.analyzer.stockfish import analyze_game, engine_session, Settings
+
+    games = parse_file(file_path)["games"]
+    if games:
+        directory = Path(reports_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        settings = Settings(depth=12)
+        with engine_session(settings, engine_path) as engine:
+            for game in games:
+                game["moves"] = analyze_game(game, engine, settings)
+                target = directory / f"game_report_{game['game_id']}.json"
+                target.write_text(
+                    json.dumps(game, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-                report = load_game_report(out)
-                if validate_game_report(report):
-                    print("Report is correct")
-                else:
-                    print("Report is not correct")
-                print(f"Отчёт: успешно создан {out}")
-            if not parsed_games:
-                print("В файле не найдено корректных партий.")
-        return parsed_games
-    finally:
-        engine.quit()
+    return games

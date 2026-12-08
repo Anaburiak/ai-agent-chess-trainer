@@ -1,53 +1,155 @@
+import os
+import shutil
+from contextlib import contextmanager, suppress
+from pathlib import Path
+from typing import Literal
+
 import chess
 import chess.engine
+from pydantic import BaseModel, Field
+
+
+class Settings(BaseModel, frozen=True):
+    depth: int = Field(default=10, ge=1, le=20)
+    seconds: float = Field(default=0.25, gt=0, le=2)
+    threads: int = Field(default=1, ge=1, le=4)
+    hash_mb: int = Field(default=32, ge=8, le=256)
+    multipv: int = Field(default=1, ge=1, le=3)
+
+
+def profile(mode: Literal["quick", "deep"] = "quick", multipv=1):
+    if mode not in ("quick", "deep"):
+        raise ValueError("Неизвестный режим")
+    return Settings(
+        depth=10 if mode == "quick" else 17,
+        seconds=0.25 if mode == "quick" else 1.5,
+        threads=os.getenv("STOCKFISH_THREADS", 1),
+        hash_mb=os.getenv("STOCKFISH_HASH", 32),
+        multipv=multipv,
+    )
+
+
+def engine_binary(path=None):
+    binary = shutil.which(str(path or os.getenv("STOCKFISH_PATH") or "stockfish"))
+    if not binary:
+        raise RuntimeError("Установите Stockfish и укажите STOCKFISH_PATH")
+    return Path(binary).resolve()
+
+
+@contextmanager
+def engine_session(settings, path=None):
+    engine = None
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(
+            str(engine_binary(path)), timeout=8
+        )
+        engine.configure({"Threads": settings.threads, "Hash": settings.hash_mb})
+        yield engine
+    except (OSError, TimeoutError, chess.engine.EngineError) as exc:
+        raise RuntimeError("Ошибка запуска или ответа Stockfish") from exc
+    finally:
+        if engine:
+            with suppress(OSError, TimeoutError, chess.engine.EngineError):
+                engine.quit()
+            engine.close()
 
 
 def classify_cpl(cpl_score: int) -> str:
-    category = (
-        "Хороший ход"
-        if cpl_score <= 20
-        else "Неточность"
-        if 21 <= cpl_score <= 50
-        else "Ошибка"
-        if 51 <= cpl_score <= 100
-        else "Зевок"
-        if cpl_score > 100
-        else "Неизвестно"
+    for limit, label in [(20, "Хороший ход"), (50, "Неточность"), (100, "Ошибка")]:
+        if cpl_score <= limit:
+            return label
+    return "Зевок"
+
+
+def score_view(score):
+    mate = score.mate()
+    return {
+        "cp": score.score(),
+        "mate": mate,
+        "mate_winning": score > chess.engine.Cp(0) if mate is not None else None,
+    }
+
+
+def line_data(board, score, pv):
+    copy = board.copy(stack=False)
+    san = []
+    for move in pv:
+        san.append(copy.san(move))
+        copy.push(move)
+    return dict(
+        white=score_view(score.white()),
+        black=score_view(score.black()),
+        pv_uci=[move.uci() for move in pv],
+        pv_san=san,
     )
-    return category
 
 
-def analyze_move(
-    fen_before, fen_after, color, engine
-) -> tuple[int | None, str | None, str | None, str]:
-    board = chess.Board(fen_before)
-    # print(board)
-    before = engine.analyse(board, chess.engine.Limit(depth=12))
-    board = chess.Board(fen_after)
-    after = engine.analyse(board, chess.engine.Limit(depth=12))
-    player_color = chess.WHITE if color == "white" else chess.BLACK
-
-    before_score = before["score"].pov(player_color).score()
-    after_score = after["score"].pov(player_color).score()
-
-    # print(f"Color: {color}")
-    # print(f"Score: {before_score}, Best Move: {before['pv'][0] if 'pv' in before else 'N/A'}")
-    # print(f"Score: {after_score}, Best Move: {after['pv'][0] if 'pv' in after else 'N/A'}")
-    # print(after, after['pv'][0].uci())
-    if before_score is not None and after_score is not None:
-        cpl_score = max(0, before_score - after_score)
-        classification = classify_cpl(cpl_score)
-        # print(f"CPL: {cpl_score}, {classification}")
+def position(board, engine, settings):
+    outcome = board.outcome()
+    if outcome:
+        score = chess.engine.Cp(0) if outcome.winner is None else chess.engine.Mate(0)
+        lines = [line_data(board, chess.engine.PovScore(score, board.turn), [])]
     else:
-        cpl_score = None
-        classification = "Требуется отдельная обработка"
-        # print("CPL: невозможно вычислить обычным способом — обнаружена матовая оценка")
-    pv = before.get("pv")
-    best_move_uci = pv[0].uci()
-    board_before = chess.Board(fen_before)
-    if best_move_uci is not None:
-        best_move_san = board_before.san(chess.Move.from_uci(best_move_uci))
+        infos = engine.analyse(
+            board,
+            chess.engine.Limit(depth=settings.depth, time=settings.seconds),
+            multipv=settings.multipv,
+        )
+        lines = [line_data(board, info["score"], info.get("pv", [])) for info in infos]
+    return {
+        "lines": lines,
+        "terminal": outcome.termination.name if outcome else None,
+        "engine": engine.id["name"],
+        "settings": settings.model_dump(),
+    }
+
+
+def compare(before, after, color):
+    first = before["lines"][0]
+    previous, current = first[color], after["lines"][0][color]
+    cpl = None
+    if previous["cp"] is not None and current["cp"] is not None:
+        cpl = max(0, previous["cp"] - current["cp"])
+        label = classify_cpl(cpl)
+    elif previous["mate_winning"] and not current["mate_winning"]:
+        label = "Пропущенный мат"
+    elif current["mate_winning"] is False and previous["mate_winning"] is not False:
+        label = "Допущен мат"
     else:
-        best_move_san = None
-    best_move_san = board_before.san(chess.Move.from_uci(best_move_uci))
-    return cpl_score, best_move_uci, str(best_move_san), classification
+        label = "Форсированный мат"
+    return dict(
+        cpl=cpl,
+        classification=label,
+        best_move_uci=next(iter(first["pv_uci"]), None),
+        best_move_san=next(iter(first["pv_san"]), None),
+        before=before,
+        after=after,
+        player_before=previous,
+        player_after=current,
+    )
+
+
+def analyze_game(game, engine, settings, progress=None):
+    board = chess.Board(game["initial_fen"])
+    before = position(board, engine, settings)
+    rows = []
+    for move in game["moves"]:
+        board.push_uci(move["uci"])
+        after = position(board, engine, settings)
+        rows.append({**move, **compare(before, after, move["color"])})
+        before = after
+        if progress:
+            progress(len(rows))
+    return rows
+
+
+def analyze_move(fen_before, fen_after, color, engine):
+    settings = Settings(depth=12)
+    result = compare(
+        position(chess.Board(fen_before), engine, settings),
+        position(chess.Board(fen_after), engine, settings),
+        color,
+    )
+    return tuple(
+        result[k] for k in ("cpl", "best_move_uci", "best_move_san", "classification")
+    )
