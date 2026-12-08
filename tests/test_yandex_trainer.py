@@ -14,10 +14,17 @@ def test_yandex_contract(monkeypatch):
     trainer = configured_trainer()
 
     def post(url, *, headers, json: dict, timeout):
-        assert url == ENDPOINT and timeout == 30
+        assert url == ENDPOINT and timeout in (10, 30)
         assert headers["Authorization"] == "Api-Key fixture"
         assert json["model"] == "gpt://folder/test-model"
         data = loads(json["messages"][1]["content"])
+        if json["max_tokens"] == 8:
+            assert data == {"question": "Почему?"}
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", url),
+                json={"choices": [{"message": {"content": "CHESS"}}]},
+            )
         assert data == {"question": "Почему?", "move": {"san": "e4"}}
         return httpx.Response(
             200,
@@ -32,7 +39,7 @@ def test_yandex_contract(monkeypatch):
         "presentation": {"voice": "Кратко."},
         "move": {"san": "e4"},
     }
-    for _ in range(6):
+    for _ in range(3):
         assert trainer.explain(evidence, "Почему?").explanation == "Ответ Рока"
     with pytest.raises(RuntimeError, match="лимит"):
         trainer.explain(evidence, "Почему?")

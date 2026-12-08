@@ -20,6 +20,7 @@ from src.chat_agent import (
 )
 from src.coach_tools import game_tools
 from src.service import board_at
+from src.yandex_trainer import CHESS_ONLY_REPLY
 
 
 class ChatQuestion(BaseModel):
@@ -57,7 +58,7 @@ def create_chat_router(library, trainer, material_search):
         id: UUID, body: ChatQuestion, request: Request, session: session_header = None
     ):
         key = (session or default_session, id)
-        if trainer is None or not hasattr(trainer, "reserve_request"):
+        if trainer is None or not hasattr(trainer, "classify_topic"):
             raise HTTPException(503, "Для разговора с Роком подключи Yandex AI Studio.")
         if not body.question.strip():
             raise HTTPException(400, "Напиши вопрос.")
@@ -74,32 +75,7 @@ def create_chat_router(library, trainer, material_search):
             board.push(move)
         if body.fen and body.fen != board.fen():
             raise HTTPException(409, "Позиция изменилась. Выбери ход и повтори вопрос.")
-        report = game_library.analyzed(id, body.mode)
         previous = conversations.get(key, [])
-        context = context_for(
-            game, board, body.ply, body.mode, report if not body.variation else None
-        )
-        context["mainline_fen"] = mainline_fen
-        context.update(
-            move_evidence_for_chat(game, board, body.ply, report, body.question)
-        )
-        if not context.get("named_played_moves") and previous:
-            for prior_turn in reversed(previous[-3:]):
-                if prior_anchor := prior_turn.get("tactical_anchor"):
-                    context["previously_discussed_tactics"] = prior_anchor
-                    break
-        if body.variation:
-            context["preview_uci"] = body.variation
-        server = game_tools(
-            game_library,
-            game,
-            body.mode,
-            report,
-            material_search,
-            board if body.variation else None,
-            current_ply=body.ply,
-        )
-        messages = messages_for(context, previous, body.question)
         active.add(key)
 
         async def events():
@@ -107,6 +83,59 @@ def create_chat_router(library, trainer, material_search):
             tools = []
             variants = []
             try:
+                recent_questions = [turn["question"][:180] for turn in previous[-2:]]
+                allowed, topic_usage = await asyncio.to_thread(
+                    trainer.classify_topic, body.question, recent_questions
+                )
+                if await request.is_disconnected():
+                    return
+                if not allowed:
+                    yield (
+                        payload(
+                            {
+                                "type": "complete",
+                                "turn": {
+                                    "question": body.question,
+                                    "ply": body.ply,
+                                    "fen": board.fen(),
+                                    "answer": CHESS_ONLY_REPLY,
+                                    "tools": [],
+                                    "usage": topic_usage,
+                                },
+                            }
+                        )
+                        + "\n"
+                    )
+                    return
+                report = game_library.analyzed(id, body.mode)
+                context = context_for(
+                    game,
+                    board,
+                    body.ply,
+                    body.mode,
+                    report if not body.variation else None,
+                )
+                context["mainline_fen"] = mainline_fen
+                context.update(
+                    move_evidence_for_chat(game, board, body.ply, report, body.question)
+                )
+                if not context.get("named_played_moves") and previous:
+                    for prior_turn in reversed(previous[-3:]):
+                        if prior_anchor := prior_turn.get("tactical_anchor"):
+                            context["previously_discussed_tactics"] = prior_anchor
+                            break
+                if body.variation:
+                    context["preview_uci"] = body.variation
+                server = game_tools(
+                    game_library,
+                    game,
+                    body.mode,
+                    report,
+                    material_search,
+                    board if body.variation else None,
+                    current_ply=body.ply,
+                )
+                messages = messages_for(context, previous, body.question)
                 async with (
                     asyncio.timeout(75),
                     aclosing(run_agent(trainer, server, messages)) as response,
@@ -126,6 +155,8 @@ def create_chat_router(library, trainer, material_search):
                                     if variant not in variants and len(variants) < 4:
                                         variants.append(variant)
                             case "complete":
+                                for counter, count in topic_usage.items():
+                                    event["usage"][counter] += count
                                 analysis = context.get("current_board_analysis") or {}
                                 lines = analysis.get("lines") or [{}]
                                 named = context.get("named_played_moves") or []
@@ -197,7 +228,15 @@ def create_chat_router(library, trainer, material_search):
                 yield payload({"type": "error", "message": message}) + "\n"
             except RuntimeError as exc:
                 yield payload({"type": "error", "message": str(exc)}) + "\n"
-            except (TimeoutError, httpx.RequestError, ValueError, TypeError, KeyError):
+            except (
+                TimeoutError,
+                httpx.RequestError,
+                ValueError,
+                TypeError,
+                KeyError,
+                IndexError,
+                AttributeError,
+            ):
                 yield (
                     payload(
                         {
