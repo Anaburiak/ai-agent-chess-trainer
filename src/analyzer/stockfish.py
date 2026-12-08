@@ -115,6 +115,8 @@ def compare(before, after, color):
         label = "Пропущенный мат"
     elif current["mate_winning"] is False and previous["mate_winning"] is not False:
         label = "Допущен мат"
+    elif previous["mate_winning"] is False and current["cp"] is not None:
+        label = "Уход от мата"
     else:
         label = "Форсированный мат"
     return {

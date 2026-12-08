@@ -89,6 +89,13 @@ def test_perspective_and_mate():
         )
 
 
+def test_escape_from_losing_mate():
+    result = compare(
+        snapshot(chess.engine.Mate(-2)), snapshot(chess.engine.Cp(-50)), "white"
+    )
+    assert result["classification"] == "Уход от мата" and result["cpl"] is None
+
+
 def test_invalid_config(monkeypatch):
     monkeypatch.setenv("STOCKFISH_THREADS", "100")
     with pytest.raises(ValueError):

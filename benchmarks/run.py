@@ -19,8 +19,8 @@ def run():
     )
     settings = Settings(depth=6, seconds=2, threads=1, hash_mb=16)
     with tempfile.TemporaryDirectory() as directory:
-        library = Library(Path(directory) / "bench.db")
         for split, lines in cases.items():
+            library = Library(Path(directory) / f"{split}.db")
             timings = []
             hits = []
             deviations = []

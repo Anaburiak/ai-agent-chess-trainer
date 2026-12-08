@@ -130,7 +130,7 @@ class Library:
 
     @staticmethod
     def key(kind, board, moves, settings):
-        data = ["v1", kind, board, moves, settings.model_dump(), engine_key()]
+        data = ["v2", kind, board, moves, settings.model_dump(), engine_key()]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     def compute(self, key, settings, operation):
