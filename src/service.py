@@ -52,14 +52,14 @@ def variation(fen, moves):
     board = parse_board(fen)
     if not 1 <= len(moves) <= 64:
         raise ValueError("Укажите от 1 до 64 ходов")
-    normalized = []
+    uci_moves = []
     for token in moves:
         move = board.parse_san(token)
         if move not in board.legal_moves:
             raise ValueError("Недопустимый ход")
-        normalized.append(move.uci())
+        uci_moves.append(move.uci())
         board.push(move)
-    return {"uci": normalized, "fen": board.fen()}
+    return {"uci": uci_moves, "fen": board.fen()}
 
 
 class Library:
@@ -111,13 +111,20 @@ class Library:
         with self.db() as db:
             return [
                 {
-                    "game_id": id,
-                    "metadata": json.loads(metadata),
-                    "demo": bool(demo),
-                    "plies": plies,
+                    "game_id": game_id,
+                    "metadata": json.loads(metadata_json),
+                    "demo": bool(demo_flag),
+                    "plies": ply_count,
                 }
-                for id, metadata, demo, plies in db.execute(
-                    "SELECT id,json_extract(body,'$.metadata'),json_extract(body,'$.demo'),json_array_length(body,'$.moves') FROM games ORDER BY rowid DESC"
+                for game_id, metadata_json, demo_flag, ply_count in db.execute(
+                    """
+                    SELECT id,
+                           json_extract(body, '$.metadata'),
+                           json_extract(body, '$.demo'),
+                           json_array_length(body, '$.moves')
+                    FROM games
+                    ORDER BY rowid DESC
+                    """
                 )
             ]
 
@@ -145,15 +152,16 @@ class Library:
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     def compute(self, key, settings, operation):
-        found = self.cached(key)
-        if found is not None:
-            return found
+        cached_result = self.cached(key)
+        if cached_result is not None:
+            return cached_result
         if not ENGINE_SLOT.acquire(timeout=1):
             raise RuntimeError("Движок занят. Повторите запрос позже")
         try:
-            found = self.cached(key)
-            if found is not None:
-                return found
+            # Another request may have populated the cache while we waited.
+            cached_result = self.cached(key)
+            if cached_result is not None:
+                return cached_result
             with engine_session(settings) as engine:
                 result = operation(engine)
             with self.db() as db:
@@ -179,12 +187,12 @@ class Library:
 
     def analyzed(self, id, mode):
         with self.db() as db:
-            row = db.execute(
+            report_entry = db.execute(
                 "SELECT key FROM reports WHERE id=? AND mode=?", (str(id), mode)
             ).fetchone()
         return (
-            [decorated(move, self.book) for move in self.cached(row[0])]
-            if row
+            [decorated(move, self.book) for move in self.cached(report_entry[0])]
+            if report_entry
             else None
         )
 

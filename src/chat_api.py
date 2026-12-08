@@ -26,7 +26,7 @@ class ChatQuestion(BaseModel):
 
 def create_chat_router(library, trainer, material_search):
     router = APIRouter()
-    active = set()
+    active = set()  # In-flight conversations, keyed by game ID.
 
     def history(id):
         with library().db() as db:
@@ -57,8 +57,8 @@ def create_chat_router(library, trainer, material_search):
             raise HTTPException(400, "Напиши вопрос.")
         if id in active or len(active) >= 2:
             raise HTTPException(409, "Рок ещё отвечает. Попробуй через секунду.")
-        lib = library()
-        game = lib.get(id)
+        game_library = library()
+        game = game_library.get(id)
         board = board_at(game, body.ply)
         mainline_fen = board.fen()
         for uci in body.variation:
@@ -68,7 +68,7 @@ def create_chat_router(library, trainer, material_search):
             board.push(move)
         if body.fen and body.fen != board.fen():
             raise HTTPException(409, "Позиция изменилась. Выбери ход и повтори вопрос.")
-        report = lib.analyzed(id, body.mode)
+        report = game_library.analyzed(id, body.mode)
         previous = history(id)
         context = context_for(
             game, board, body.ply, body.mode, report if not body.variation else None
@@ -77,7 +77,7 @@ def create_chat_router(library, trainer, material_search):
         if body.variation:
             context["preview_uci"] = body.variation
         server = game_tools(
-            lib,
+            game_library,
             game,
             body.mode,
             report,
@@ -111,6 +111,8 @@ def create_chat_router(library, trainer, material_search):
                                     if variant not in variants and len(variants) < 4:
                                         variants.append(variant)
                             case "complete":
+                                analysis = context.get("current_board_analysis") or {}
+                                lines = analysis.get("lines") or [{}]
                                 turn = {
                                     "question": body.question,
                                     "ply": body.ply,
@@ -120,20 +122,17 @@ def create_chat_router(library, trainer, material_search):
                                     "variants": variants,
                                     "board_evidence": {
                                         "side_to_move": context["side_to_move"],
-                                        "first_line": (
-                                            (
-                                                context.get("current_board_analysis")
-                                                or {}
-                                            ).get("lines")
-                                            or [{}]
-                                        )[0].get("pv_san"),
+                                        "first_line": lines[0].get("pv_san"),
                                     },
                                     "usage": event["usage"],
                                 }
-                                with lib.db() as db:
+                                with game_library.db() as db:
                                     db.execute(
-                                        "INSERT OR REPLACE INTO chat SELECT ?,? WHERE EXISTS "
-                                        "(SELECT 1 FROM games WHERE id=?)",
+                                        """
+                                        INSERT OR REPLACE INTO chat
+                                        SELECT ?, ?
+                                        WHERE EXISTS (SELECT 1 FROM games WHERE id = ?)
+                                        """,
                                         (
                                             str(id),
                                             payload([*previous[-49:], turn]),

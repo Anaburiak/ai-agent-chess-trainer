@@ -1,19 +1,25 @@
 "use strict";
-const el = (id) => document.getElementById(id);
-const btn = (label, act, cls = "") => {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.className = cls;
-    b.onclick = act;
-    return b;
+const elementById = (id) => document.getElementById(id);
+const createButton = (label, onClick, className = "") => {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.className = className;
+    button.onclick = onClick;
+    return button;
 };
-const mode = () => el("mode").value;
-let game = null, rows = [], ply = 0, flipped = false, revision = 0, trainer = false;
-let preview = [], step = 0;
-let previewMoves = [];
+const selectedAnalysisMode = () => elementById("mode").value;
+let game = null;
+let displayedMoves = [];
+let selectedPly = 0;
+let flipped = false;
+let gameRevision = 0;
+let trainerConnected = false;
 let engineBusy = false;
-const message = (s) => {
-    el("status").textContent = s;
+let previewPositions = [];
+let previewMoves = [];
+let previewStep = 0;
+const showAnalysisStatus = (text) => {
+    elementById("status").textContent = text;
 };
 async function request(url, options) {
     const response = await fetch(url, options);
@@ -22,9 +28,9 @@ async function request(url, options) {
         throw Error(typeof data.detail === "string" ? data.detail : "Ошибка запроса");
     return data;
 }
-function guarded(action) {
+function reportAsyncErrors(action) {
     return () => {
-        action().catch((e) => message(String(e.message)));
+        action().catch((e) => showAnalysisStatus(String(e.message)));
     };
 }
 const pieceNames = {
@@ -48,7 +54,7 @@ function makePiece(letter) {
     piece.append(use);
     return piece;
 }
-function badge(move) {
+function createQualityBadge(move) {
     if (!move?.quality || !move.quality_label)
         return;
     const ns = "http://www.w3.org/2000/svg";
@@ -64,23 +70,30 @@ function badge(move) {
     icon.append(title, use);
     return icon;
 }
-function draw(fen, last, arrow, move) {
-    const files = "abcdefgh", board = el("board");
+function drawBoard(fen, lastMoveUci, bestMoveUci, move) {
+    const files = "abcdefgh";
+    const board = elementById("board");
     board.replaceChildren();
     const cells = fen
         .split(" ")[0]
         .replace(/[1-8]/g, (n) => " ".repeat(+n))
         .replaceAll("/", "");
     for (let i = 0; i < 64; i++) {
-        const j = flipped ? 63 - i : i, x = j % 8, y = Math.floor(j / 8), rank = 8 - y, square = files[x] + rank;
-        const node = document.createElement("div"), p = cells[j];
+        const squareIndex = flipped ? 63 - i : i;
+        const x = squareIndex % 8;
+        const y = Math.floor(squareIndex / 8);
+        const rank = 8 - y;
+        const square = files[x] + rank;
+        const node = document.createElement("div");
+        const pieceLetter = cells[squareIndex];
         node.className =
             "square" +
                 ((x + y) % 2 ? " dark" : "") +
-                (last.match(/.{2}/g)?.includes(square) ? " last" : "");
+                (lastMoveUci.match(/.{2}/g)?.includes(square) ? " last" : "");
         node.dataset.square = square;
-        if (p !== " ")
-            node.append(makePiece(p));
+        if (pieceLetter !== " ") {
+            node.append(makePiece(pieceLetter));
+        }
         for (const [visible, value, cls] of [
             [i % 8 === 0, String(rank), "rank"],
             [i >= 56, files[x], "file"],
@@ -92,16 +105,16 @@ function draw(fen, last, arrow, move) {
                 node.append(label);
             }
         }
-        const marker = square === last.slice(2, 4) ? badge(move) : undefined;
+        const marker = square === lastMoveUci.slice(2, 4) ? createQualityBadge(move) : undefined;
         if (marker)
             node.append(marker);
         board.append(node);
     }
-    const line = el("arrow").querySelector("line");
-    line.style.display = arrow ? "" : "none";
-    if (arrow) {
+    const line = elementById("arrow").querySelector("line");
+    line.style.display = bestMoveUci ? "" : "none";
+    if (bestMoveUci) {
         for (let i = 0; i < 2; i++) {
-            const x = files.indexOf(arrow[i * 2]), y = 8 - Number(arrow[i * 2 + 1]);
+            const x = files.indexOf(bestMoveUci[i * 2]), y = 8 - Number(bestMoveUci[i * 2 + 1]);
             line.setAttribute("x" + (i + 1), String(0.5 + (flipped ? 7 - x : x)));
             line.setAttribute("y" + (i + 1), String(0.5 + (flipped ? 7 - y : y)));
         }
@@ -119,48 +132,54 @@ function displayScore(s) {
 function navigate(n) {
     if (!game)
         return;
-    if (preview.length)
-        step = Math.max(0, Math.min(preview.length - 1, n));
+    if (previewPositions.length)
+        previewStep = Math.max(0, Math.min(previewPositions.length - 1, n));
     else
-        ply = Math.max(0, Math.min(game.moves.length, n));
-    render();
+        selectedPly = Math.max(0, Math.min(game.moves.length, n));
+    renderGame();
 }
-function render() {
+function renderGame() {
     refreshCoach();
-    el("overview").hidden = !rows.some((m) => m.before);
-    el("moveCount").textContent = rows.length ? rows.length + " полуходов" : "";
-    el("topPlayer").textContent =
+    elementById("overview").hidden = !displayedMoves.some((m) => m.before);
+    elementById("moveCount").textContent = displayedMoves.length
+        ? displayedMoves.length + " полуходов"
+        : "";
+    elementById("topPlayer").textContent =
         game?.metadata[flipped ? "white" : "black"] || "";
-    el("bottomPlayer").textContent =
+    elementById("bottomPlayer").textContent =
         game?.metadata[flipped ? "black" : "white"] || "";
-    el("topDisc").style.background = flipped ? "#efe4d2" : "#151419";
-    el("bottomDisc").style.background = flipped ? "#151419" : "#efe4d2";
+    elementById("topDisc").style.background = flipped ? "#efe4d2" : "#151419";
+    elementById("bottomDisc").style.background = flipped ? "#151419" : "#efe4d2";
     if (!game) {
-        el("board").replaceChildren();
-        el("history").replaceChildren();
-        el("decision").textContent = "";
-        el("arrow").querySelector("line").style.display = "none";
-        el("back").hidden = true;
-        el("export").hidden = true;
-        el("ask").disabled = true;
-        el("question").disabled = true;
-        el("balance").style.height = "50%";
+        elementById("board").replaceChildren();
+        elementById("history").replaceChildren();
+        elementById("decision").textContent = "";
+        elementById("arrow").querySelector("line").style.display = "none";
+        elementById("back").hidden = true;
+        elementById("export").hidden = true;
+        elementById("ask").disabled = true;
+        elementById("question").disabled = true;
+        elementById("balance").style.height = "50%";
         return;
     }
-    const move = rows[ply - 1], pos = ply ? move?.after : rows[0]?.before, line = pos?.lines[0];
-    const fen = preview.length
-        ? preview[step]
+    const move = displayedMoves[selectedPly - 1];
+    const positionAnalysis = selectedPly
+        ? move?.after
+        : displayedMoves[0]?.before;
+    const bestLine = positionAnalysis?.lines[0];
+    const fen = previewPositions.length
+        ? previewPositions[previewStep]
         : move?.fen_after || game.initial_fen;
-    draw(fen, preview.length ? "" : move?.uci || "", preview.length ? "" : line?.pv_uci[0] || "", preview.length ? undefined : move);
-    el("counter").textContent = preview.length
-        ? "Вариант " + step + "/" + (preview.length - 1)
-        : ply + " / " + rows.length;
-    el("back").hidden = !preview.length;
-    el("score").textContent = preview.length
+    drawBoard(fen, previewPositions.length ? "" : move?.uci || "", previewPositions.length ? "" : bestLine?.pv_uci[0] || "", previewPositions.length ? undefined : move);
+    elementById("counter").textContent = previewPositions.length
+        ? "Вариант " + previewStep + "/" + (previewPositions.length - 1)
+        : selectedPly + " / " + displayedMoves.length;
+    elementById("back").hidden = !previewPositions.length;
+    elementById("score").textContent = previewPositions.length
         ? "Просмотр варианта"
-        : displayScore(line?.white) + " · белые";
-    el("decision").textContent =
-        move?.before && !preview.length
+        : displayScore(bestLine?.white) + " · белые";
+    elementById("decision").textContent =
+        move?.before && !previewPositions.length
             ? [
                 move.san,
                 move.quality_label || move.classification,
@@ -174,43 +193,48 @@ function render() {
                 .filter(Boolean)
                 .join(" · ")
             : "";
-    el("pv").textContent = preview.length
+    elementById("pv").textContent = previewPositions.length
         ? ""
-        : line?.pv_san.slice(0, 8).join(" ") || "";
-    const score = line?.white;
-    el("balance").style.height =
-        (score
-            ? score.cp === null
+        : bestLine?.pv_san.slice(0, 8).join(" ") || "";
+    const score = bestLine?.white;
+    let evaluationPercent = 50;
+    if (score) {
+        evaluationPercent =
+            score.cp === null
                 ? score.mate_winning
                     ? 100
                     : 0
-                : 50 + 45 * Math.tanh(score.cp / 350)
-            : 50) + "%";
-    el("variants").replaceChildren();
-    if (!preview.length)
-        pos?.lines.forEach((v, index) => {
-            if (v.pv_uci.length)
-                el("variants").append(btn("Вариант " + (index + 1) + " · " + v.pv_san[0], guarded(async () => {
-                    const snapshot = revision, from = ply;
+                : 50 + 45 * Math.tanh(score.cp / 350);
+    }
+    elementById("balance").style.height = evaluationPercent + "%";
+    elementById("variants").replaceChildren();
+    if (!previewPositions.length)
+        positionAnalysis?.lines.forEach((variant, index) => {
+            if (variant.pv_uci.length)
+                elementById("variants").append(createButton("Вариант " + (index + 1) + " · " + variant.pv_san[0], reportAsyncErrors(async () => {
+                    const snapshot = gameRevision, from = selectedPly;
                     const result = await request("/api/variation", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ fen, moves: v.pv_uci.slice(0, 64) }),
+                        body: JSON.stringify({
+                            fen,
+                            moves: variant.pv_uci.slice(0, 64),
+                        }),
                     });
-                    if (snapshot === revision && from === ply) {
-                        previewMoves = v.pv_uci.slice(0, 64);
-                        preview = [fen, ...result.positions];
-                        step = 1;
-                        render();
+                    if (snapshot === gameRevision && from === selectedPly) {
+                        previewMoves = variant.pv_uci.slice(0, 64);
+                        previewPositions = [fen, ...result.positions];
+                        previewStep = 1;
+                        renderGame();
                     }
                 })));
         });
-    const selected = el("history").querySelector(".current");
+    const selected = elementById("history").querySelector(".current");
     selected?.classList.remove("current");
-    const current = el("history").querySelector('[data-ply="' + ply + '"]');
+    const current = elementById("history").querySelector('[data-ply="' + selectedPly + '"]');
     current?.classList.add("current");
     if (current) {
-        const view = el("history"), dy = current.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        const view = elementById("history"), dy = current.getBoundingClientRect().top - view.getBoundingClientRect().top;
         if (dy < 0)
             view.scrollTop += dy;
         else if (dy + current.offsetHeight > view.clientHeight)
@@ -218,157 +242,161 @@ function render() {
     }
 }
 function renderHistory() {
-    const view = el("history");
+    const view = elementById("history");
     view.replaceChildren();
-    let turn = null, num = -1;
-    for (const m of rows) {
-        if (m.move_number !== num) {
-            num = m.move_number;
+    let turn = null;
+    let moveNumber = -1;
+    for (const move of displayedMoves) {
+        if (move.move_number !== moveNumber) {
+            moveNumber = move.move_number;
             turn = document.createElement("div");
             turn.className = "turn";
             const label = document.createElement("span");
-            label.textContent = num + ".";
+            label.textContent = moveNumber + ".";
             turn.append(label);
             view.append(turn);
         }
-        const b = btn(m.san, () => {
-            preview = [];
-            navigate(m.ply);
+        const moveButton = createButton(move.san, () => {
+            previewPositions = [];
+            navigate(move.ply);
         });
-        b.style.gridColumn = m.color === "white" ? "2" : "3";
-        b.dataset.ply = String(m.ply);
-        b.title = m.quality_label || m.classification || m.san;
-        const icon = badge(m);
+        moveButton.style.gridColumn = move.color === "white" ? "2" : "3";
+        moveButton.dataset.ply = String(move.ply);
+        moveButton.title = move.quality_label || move.classification || move.san;
+        const icon = createQualityBadge(move);
         if (icon)
-            b.append(icon);
-        turn.append(b);
+            moveButton.append(icon);
+        turn.append(moveButton);
     }
-    const stats = el("stats");
+    const stats = elementById("stats");
     stats.replaceChildren();
-    el("export").hidden = !rows.some((m) => m.before);
-    if (rows.some((m) => m.before)) {
+    const hasAnalysis = displayedMoves.some((move) => move.before);
+    elementById("export").hidden = !hasAnalysis;
+    if (hasAnalysis) {
         const chart = document.createElement("canvas");
         chart.width = 500;
         chart.height = 95;
         chart.style.width = "100%";
         chart.setAttribute("aria-label", "Оценка белых по полуходам, шкала от −5 до +5 пешек");
-        const ctx = chart.getContext("2d");
-        if (ctx) {
-            ctx.strokeStyle = "#74857c";
-            ctx.beginPath();
-            ctx.moveTo(0, 47);
-            ctx.lineTo(500, 47);
-            ctx.stroke();
-            ctx.strokeStyle = "#e9b888";
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            rows.forEach((m, i) => {
-                const s = m.after?.lines[0].white;
-                if (!s)
+        const canvasContext = chart.getContext("2d");
+        if (canvasContext) {
+            canvasContext.strokeStyle = "#74857c";
+            canvasContext.beginPath();
+            canvasContext.moveTo(0, 47);
+            canvasContext.lineTo(500, 47);
+            canvasContext.stroke();
+            canvasContext.strokeStyle = "#e9b888";
+            canvasContext.lineWidth = 2;
+            canvasContext.beginPath();
+            displayedMoves.forEach((move, index) => {
+                const score = move.after?.lines[0].white;
+                if (!score)
                     return;
-                const value = s.cp ?? (s.mate_winning ? 500 : -500), x = (i * 499) / Math.max(1, rows.length - 1), y = 47 - 45 * Math.max(-1, Math.min(1, value / 500));
-                if (i === 0)
-                    ctx.moveTo(x, y);
+                const value = score.cp ?? (score.mate_winning ? 500 : -500), x = (index * 499) / Math.max(1, displayedMoves.length - 1), y = 47 - 45 * Math.max(-1, Math.min(1, value / 500));
+                if (index === 0)
+                    canvasContext.moveTo(x, y);
                 else
-                    ctx.lineTo(x, y);
+                    canvasContext.lineTo(x, y);
             });
-            ctx.stroke();
+            canvasContext.stroke();
         }
         const caption = document.createElement("small");
         caption.textContent = "Оценка белых · от −5 до +5 пешек";
         stats.append(caption, chart);
-        for (const c of ["white", "black"]) {
-            const ms = rows.filter((m) => m.color === c), cp = ms.flatMap((m) => (m.cpl === null ? [] : [m.cpl]));
-            const bad = ms.filter((m) => ["Ошибка", "Зевок", "Допущен мат", "Пропущенный мат"].includes(m.classification || ""));
-            const p = document.createElement("p");
-            p.textContent =
-                (c === "white" ? "Белые" : "Чёрные") +
+        for (const color of ["white", "black"]) {
+            const sideMoves = displayedMoves.filter((move) => move.color === color);
+            const losses = sideMoves.flatMap((move) => move.cpl === null ? [] : [move.cpl]);
+            const criticalMoves = sideMoves.filter((move) => ["Ошибка", "Зевок", "Допущен мат", "Пропущенный мат"].includes(move.classification || ""));
+            const summaryText = document.createElement("p");
+            summaryText.textContent =
+                (color === "white" ? "Белые" : "Чёрные") +
                     " · ошибок " +
-                    bad.length +
+                    criticalMoves.length +
                     " · ср. CPL " +
-                    (cp.length
-                        ? Math.round(cp.reduce((a, b) => a + b, 0) / cp.length)
+                    (losses.length
+                        ? Math.round(losses.reduce((total, loss) => total + loss, 0) / losses.length)
                         : "—");
-            stats.append(p);
+            stats.append(summaryText);
             const moments = document.createElement("details");
             const summary = document.createElement("summary");
-            summary.textContent = "Показать ходы (" + bad.length + ")";
+            summary.textContent = "Показать ходы (" + criticalMoves.length + ")";
             moments.append(summary);
-            if (bad.length)
+            if (criticalMoves.length)
                 stats.append(moments);
-            bad.forEach((m) => moments.append(btn(m.move_number + (c === "white" ? ". " : "… ") + m.san, () => {
-                preview = [];
-                navigate(m.ply);
+            criticalMoves.forEach((move) => moments.append(createButton(move.move_number + (color === "white" ? ". " : "… ") + move.san, () => {
+                previewPositions = [];
+                navigate(move.ply);
             })));
         }
     }
 }
-async function refreshStatus(ticket) {
+async function refreshAnalysis(ticket) {
     if (!game)
         return;
-    const url = "/api/games/" + game.game_id + "/analysis?mode=" + mode();
+    const url = "/api/games/" + game.game_id + "/analysis?mode=" + selectedAnalysisMode();
     const result = await request(url);
-    if (ticket !== revision)
+    if (ticket !== gameRevision)
         return;
     engineBusy = result.status === "running";
-    render();
-    message(result.status === "running"
+    renderGame();
+    showAnalysisStatus(result.status === "running"
         ? "Stockfish · " + result.done + " / " + result.total
         : result.status === "complete"
             ? "Анализ сохранён"
             : result.error || "");
     if (result.moves) {
-        rows = result.moves;
+        displayedMoves = result.moves;
         renderHistory();
-        render();
+        renderGame();
     }
     if (result.status === "running")
         setTimeout(() => {
-            if (ticket === revision)
-                guarded(() => refreshStatus(ticket))();
+            if (ticket === gameRevision)
+                reportAsyncErrors(() => refreshAnalysis(ticket))();
         }, 550);
 }
 async function openGame(id) {
-    const ticket = ++revision;
+    const ticket = ++gameRevision;
     const next = await request("/api/games/" + id);
-    if (ticket !== revision)
+    if (ticket !== gameRevision)
         return;
     engineBusy = false;
     game = next;
     void openChat(id);
-    rows = game.moves;
-    ply = 0;
-    preview = [];
-    message("");
+    displayedMoves = game.moves;
+    selectedPly = 0;
+    previewPositions = [];
+    showAnalysisStatus("");
     document
         .querySelectorAll(".gameLink")
         .forEach((b) => b.classList.toggle("selected", b.dataset.id === id));
-    el("title").textContent = game.metadata.white + " — " + game.metadata.black;
-    el("event").textContent =
+    elementById("title").textContent =
+        game.metadata.white + " — " + game.metadata.black;
+    elementById("event").textContent =
         (game.demo ? "Демонстрационная партия · " : "") +
             (game.metadata.event || "Партия");
-    el("source").textContent = game.metadata.source || "";
+    elementById("source").textContent = game.metadata.source || "";
     renderHistory();
     navigate(0);
-    await refreshStatus(ticket);
+    await refreshAnalysis(ticket);
 }
-async function library(id) {
+async function loadGameLibrary(id) {
     const games = await request("/api/games");
-    const list = el("library");
+    const list = elementById("library");
     list.replaceChildren();
-    el("gameCount").textContent = String(games.length);
+    elementById("gameCount").textContent = String(games.length);
     for (const g of games) {
         const row = document.createElement("div");
         row.className = "libraryRow";
-        const b = btn(g.metadata.white + " — " + g.metadata.black, guarded(() => openGame(g.game_id)), "gameLink");
+        const b = createButton(g.metadata.white + " — " + g.metadata.black, reportAsyncErrors(() => openGame(g.game_id)), "gameLink");
         b.dataset.id = g.game_id;
         const small = document.createElement("small");
         small.textContent = g.demo ? "Демонстрационная" : g.metadata.result;
         b.append(small);
-        const del = btn("×", guarded(async () => {
+        const del = createButton("×", reportAsyncErrors(async () => {
             if (confirm("Удалить эту партию из библиотеки?")) {
                 await request("/api/games/" + g.game_id, { method: "DELETE" });
-                await library(game?.game_id);
+                await loadGameLibrary(game?.game_id);
             }
         }), "delete");
         del.setAttribute("aria-label", "Удалить " + g.metadata.white);
@@ -379,11 +407,11 @@ async function library(id) {
     if (selected)
         await openGame(selected.game_id);
     else {
-        ++revision;
+        ++gameRevision;
         game = null;
         void openChat();
-        rows = [];
-        el("title").textContent = "Добавьте первую партию";
+        displayedMoves = [];
+        elementById("title").textContent = "Добавьте первую партию";
         for (const key of [
             "event",
             "source",
@@ -394,70 +422,72 @@ async function library(id) {
             "status",
             "score",
         ])
-            el(key).replaceChildren();
-        render();
+            elementById(key).replaceChildren();
+        renderGame();
     }
 }
-el("export").onclick = () => {
+elementById("export").onclick = () => {
     if (!game)
         return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...game, mode: mode(), moves: rows }, null, 2)], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([
+        JSON.stringify({ ...game, mode: selectedAnalysisMode(), moves: displayedMoves }, null, 2),
+    ], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = "chess-" + game.game_id + ".json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
-const dialog = el("dialog");
-el("import").onclick = () => {
-    el("importError").textContent = "";
+const dialog = elementById("dialog");
+elementById("import").onclick = () => {
+    elementById("importError").textContent = "";
     dialog.showModal();
 };
-el("file").onchange = guarded(async () => {
-    const f = el("file").files?.[0];
+elementById("file").onchange = reportAsyncErrors(async () => {
+    const f = elementById("file").files?.[0];
     if (f) {
         if (f.size > 512000) {
-            el("importError").textContent = "Файл превышает 512 КБ";
+            elementById("importError").textContent = "Файл превышает 512 КБ";
             return;
         }
-        el("pgn").value = await f.text();
+        elementById("pgn").value = await f.text();
     }
 });
-el("submit").onclick = async () => {
+elementById("submit").onclick = async () => {
     try {
         const result = await request("/api/games", {
             method: "POST",
             headers: { "Content-Type": "application/x-chess-pgn" },
-            body: el("pgn").value,
+            body: elementById("pgn").value,
         });
         const errors = result.errors
             .map((e) => "Партия " + e.game + " · " + e.message)
             .join("\n");
         if (result.ids.length) {
             dialog.close();
-            await library(result.ids[0]);
-            message(errors);
-            el("pgn").value = "";
-            el("file").value = "";
+            await loadGameLibrary(result.ids[0]);
+            showAnalysisStatus(errors);
+            elementById("pgn").value = "";
+            elementById("file").value = "";
         }
         else
-            el("importError").textContent = errors || "Партии не найдены";
+            elementById("importError").textContent = errors || "Партии не найдены";
     }
     catch (e) {
-        el("importError").textContent = String(e);
+        elementById("importError").textContent = String(e);
     }
 };
-el("flip").onclick = () => {
+elementById("flip").onclick = () => {
     flipped = !flipped;
-    render();
+    renderGame();
 };
-el("first").onclick = () => navigate(0);
-el("last").onclick = () => navigate(10000);
-el("prev").onclick = () => navigate((preview.length ? step : ply) - 1);
-el("next").onclick = () => navigate((preview.length ? step : ply) + 1);
-el("back").onclick = () => {
-    preview = [];
-    render();
+elementById("first").onclick = () => navigate(0);
+elementById("last").onclick = () => navigate(10000);
+elementById("prev").onclick = () => navigate((previewPositions.length ? previewStep : selectedPly) - 1);
+elementById("next").onclick = () => navigate((previewPositions.length ? previewStep : selectedPly) + 1);
+elementById("back").onclick = () => {
+    previewPositions = [];
+    renderGame();
 };
 document.onkeydown = (e) => {
     if (dialog.open ||
@@ -471,46 +501,51 @@ document.onkeydown = (e) => {
     };
     if (control[e.key]) {
         e.preventDefault();
-        el(control[e.key]).click();
+        elementById(control[e.key]).click();
     }
 };
-el("mode").onchange = guarded(async () => {
+elementById("mode").onchange = reportAsyncErrors(async () => {
     if (game) {
         engineBusy = false;
-        const n = ply;
-        rows = game.moves;
-        preview = [];
+        const n = selectedPly;
+        displayedMoves = game.moves;
+        previewPositions = [];
         renderHistory();
         navigate(n);
-        await refreshStatus(++revision);
+        await refreshAnalysis(++gameRevision);
     }
 });
-el("analyze").onclick = guarded(async () => {
+elementById("analyze").onclick = reportAsyncErrors(async () => {
     if (game) {
-        const ticket = ++revision;
-        await request("/api/games/" + game.game_id + "/analysis?mode=" + mode(), {
+        const ticket = ++gameRevision;
+        await request("/api/games/" + game.game_id + "/analysis?mode=" + selectedAnalysisMode(), {
             method: "POST",
         });
-        await refreshStatus(ticket);
+        await refreshAnalysis(ticket);
     }
 });
 const markdown = markdownit({ html: false, linkify: false });
 markdown.disable("image");
-let chatGame, chat = [], draft;
-let failed, controller;
+let chatGameId;
+let chatHistory = [];
+let streamingTurn;
+let failedChatInput;
+let chatAbortController;
 let chatReady = false;
-const question = el("question");
+const questionField = elementById("question");
 function renderChat() {
-    const view = el("chatLog");
+    const view = elementById("chatLog");
     view.replaceChildren();
-    if (!chat.length && !draft) {
+    if (!chatHistory.length && !streamingTurn) {
         const empty = document.createElement("p");
-        empty.textContent = trainer
+        empty.textContent = trainerConnected
             ? "Спроси меня о любом ходе. Разберём, что произошло на доске."
             : "Подключи Yandex AI Studio для разговора с Роком.";
         view.append(empty);
     }
-    for (const turn of draft ? [...chat, draft] : chat) {
+    for (const turn of streamingTurn
+        ? [...chatHistory, streamingTurn]
+        : chatHistory) {
         const user = document.createElement("div");
         user.className = "chatUser";
         user.textContent = turn.question;
@@ -525,26 +560,26 @@ function renderChat() {
         const text = document.createElement("div");
         if (turn.answer)
             text.innerHTML = markdown.render(turn.answer);
-        else if (turn === draft && controller) {
+        else if (turn === streamingTurn && chatAbortController) {
             text.className = "waiting";
             text.textContent = "Рок думает";
         }
         else
             text.textContent = "Ответ прерван.";
         for (const variant of turn.variants || []) {
-            const button = btn("На доску · " + variant.label, guarded(async () => {
-                const id = chatGame;
+            const button = createButton("На доску · " + variant.label, reportAsyncErrors(async () => {
+                const id = chatGameId;
                 const result = await request("/api/variation", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ fen: variant.fen, moves: variant.uci }),
                 });
-                if (id === chatGame) {
-                    ply = variant.ply;
-                    preview = [variant.fen, ...result.positions];
+                if (id === chatGameId) {
+                    selectedPly = variant.ply;
+                    previewPositions = [variant.fen, ...result.positions];
                     previewMoves = variant.uci;
-                    step = 1;
-                    render();
+                    previewStep = 1;
+                    renderGame();
                 }
             }), "chatVariation");
             text.append(button);
@@ -556,56 +591,60 @@ function renderChat() {
     refreshCoach();
 }
 function refreshCoach() {
-    el("coachState").textContent = controller
+    elementById("coachState").textContent = chatAbortController
         ? "Думает"
         : engineBusy
             ? "Stockfish анализирует"
             : "На связи";
-    el("coachMode").textContent = trainer ? "Yandex AI Studio" : "Чат отключён";
-    el("ask").disabled =
-        !trainer || !chatReady || !!controller;
-    el("clearChat").disabled = !chat.length || !!controller;
-    el("stopChat").hidden = !controller;
-    el("retryChat").hidden = !failed || !!controller;
+    elementById("coachMode").textContent = trainerConnected
+        ? "Yandex AI Studio"
+        : "Чат отключён";
+    elementById("ask").disabled =
+        !trainerConnected || !chatReady || !!chatAbortController;
+    elementById("clearChat").disabled =
+        !chatHistory.length || !!chatAbortController;
+    elementById("stopChat").hidden = !chatAbortController;
+    elementById("retryChat").hidden = !failedChatInput || !!chatAbortController;
 }
 async function openChat(id) {
-    if (id === chatGame)
+    if (id === chatGameId)
         return;
-    controller?.abort();
-    controller = undefined;
-    chatGame = id;
-    chat = [];
-    failed = undefined;
-    draft = undefined;
+    chatAbortController?.abort();
+    chatAbortController = undefined;
+    chatGameId = id;
+    chatHistory = [];
+    failedChatInput = undefined;
+    streamingTurn = undefined;
     chatReady = false;
-    question.value = "";
-    el("chatError").textContent = "";
+    questionField.value = "";
+    elementById("chatError").textContent = "";
     renderChat();
     if (!id)
         return;
     try {
         const data = await request("/api/games/" + id + "/chat");
-        if (chatGame === id) {
-            chat = data.messages;
+        if (chatGameId === id) {
+            chatHistory = data.messages;
             chatReady = true;
             renderChat();
         }
     }
     catch {
-        if (chatGame === id)
-            el("chatError").textContent = "История недоступна. Открой партию снова.";
+        if (chatGameId === id)
+            elementById("chatError").textContent =
+                "История недоступна. Открой партию снова.";
     }
 }
 async function sendChat(input) {
-    const id = chatGame;
-    if (!id || !trainer || !chatReady || controller)
+    const id = chatGameId;
+    if (!id || !trainerConnected || !chatReady || chatAbortController)
         return;
     const abort = new AbortController();
-    controller = abort;
-    failed = undefined;
+    chatAbortController = abort;
+    failedChatInput = undefined;
     const pending = { ...input, answer: "" };
-    draft = pending;
-    el("chatError").textContent = "";
+    streamingTurn = pending;
+    elementById("chatError").textContent = "";
     renderChat();
     try {
         const response = await fetch("/api/games/" + id + "/chat", {
@@ -621,11 +660,12 @@ async function sendChat(input) {
         const reader = response.body
             .pipeThrough(new TextDecoderStream())
             .getReader();
-        let buffer = "", complete = false;
+        let buffer = "";
+        let complete = false;
         try {
             for (;;) {
                 const { value, done } = await reader.read();
-                if (done || controller !== abort)
+                if (done || chatAbortController !== abort)
                     break;
                 buffer += value;
                 const lines = buffer.split("\n");
@@ -641,8 +681,8 @@ async function sendChat(input) {
                     if (event.type === "delta")
                         pending.answer += event.text || "";
                     if (event.type === "complete" && event.turn) {
-                        chat.push(event.turn);
-                        draft = undefined;
+                        chatHistory.push(event.turn);
+                        streamingTurn = undefined;
                         complete = true;
                     }
                 }
@@ -652,13 +692,13 @@ async function sendChat(input) {
         finally {
             await reader.cancel().catch(() => undefined);
         }
-        if (!complete && controller === abort)
+        if (!complete && chatAbortController === abort)
             throw Error("Ответ прерван.");
     }
     catch (error) {
-        if (controller === abort) {
-            failed = input;
-            el("chatError").textContent = abort.signal.aborted
+        if (chatAbortController === abort) {
+            failedChatInput = input;
+            elementById("chatError").textContent = abort.signal.aborted
                 ? "Ответ остановлен."
                 : error instanceof Error
                     ? error.message
@@ -666,53 +706,56 @@ async function sendChat(input) {
         }
     }
     finally {
-        if (controller === abort) {
-            controller = undefined;
+        if (chatAbortController === abort) {
+            chatAbortController = undefined;
             renderChat();
         }
     }
 }
-el("askForm").onsubmit = (e) => {
+elementById("askForm").onsubmit = (e) => {
     e.preventDefault();
-    const text = question.value.trim();
-    if (!game || !text || controller || !trainer || !chatReady)
+    const text = questionField.value.trim();
+    if (!game || !text || chatAbortController || !trainerConnected || !chatReady)
         return;
-    question.value = "";
+    questionField.value = "";
     void sendChat({
         question: text,
-        ply,
-        mode: mode(),
-        fen: preview.length
-            ? preview[step]
-            : rows[ply - 1]?.fen_after || game.initial_fen,
-        variation: preview.length ? previewMoves.slice(0, step) : [],
+        ply: selectedPly,
+        mode: selectedAnalysisMode(),
+        fen: previewPositions.length
+            ? previewPositions[previewStep]
+            : displayedMoves[selectedPly - 1]?.fen_after || game.initial_fen,
+        variation: previewPositions.length
+            ? previewMoves.slice(0, previewStep)
+            : [],
     });
 };
-question.onkeydown = (e) => {
+questionField.onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        el("askForm").requestSubmit();
+        elementById("askForm").requestSubmit();
     }
 };
-el("stopChat").onclick = () => controller?.abort();
-el("retryChat").onclick = () => {
-    if (failed)
-        void sendChat(failed);
+elementById("stopChat").onclick = () => chatAbortController?.abort();
+elementById("retryChat").onclick = () => {
+    if (failedChatInput)
+        void sendChat(failedChatInput);
 };
-el("clearChat").onclick = guarded(async () => {
-    const id = chatGame;
+elementById("clearChat").onclick = reportAsyncErrors(async () => {
+    const id = chatGameId;
     if (!id || !confirm("Очистить переписку по этой партии?"))
         return;
     await request("/api/games/" + id + "/chat", { method: "DELETE" });
-    if (chatGame === id) {
-        chat = [];
-        draft = undefined;
-        failed = undefined;
-        el("chatError").textContent = "";
+    if (chatGameId === id) {
+        chatHistory = [];
+        streamingTurn = undefined;
+        failedChatInput = undefined;
+        elementById("chatError").textContent = "";
         renderChat();
     }
 });
-guarded(async () => {
-    trainer = (await request("/api/trainer")).connected;
-    await library();
+reportAsyncErrors(async () => {
+    trainerConnected = (await request("/api/trainer"))
+        .connected;
+    await loadGameLibrary();
 })();

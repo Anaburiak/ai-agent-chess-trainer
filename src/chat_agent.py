@@ -110,25 +110,25 @@ async def run_agent(provider, server, messages):
         }
         for t in await server.list_tools()
     ]
-    calls = 0
-    totals = {"prompt_tokens": 0, "completion_tokens": 0}
+    tool_call_count = 0
+    usage_totals = {"prompt_tokens": 0, "completion_tokens": 0}
     async with httpx.AsyncClient(timeout=30) as client:
-        for index in range(MAX_ROUNDS):
-            body = {
+        for round_index in range(MAX_ROUNDS):
+            request_body = {
                 **provider.generation_options(),
                 "messages": messages,
                 "max_tokens": provider.max_output_tokens,
                 "stream": True,
                 "stream_options": {"include_usage": True},
             }
-            if index < MAX_ROUNDS - 1 and calls < MAX_TOOL_CALLS:
-                body.update(tools=tools, tool_choice="auto")
+            if round_index < MAX_ROUNDS - 1 and tool_call_count < MAX_TOOL_CALLS:
+                request_body.update(tools=tools, tool_choice="auto")
             provider.reserve_request()
             tool_calls = {}
-            answer = []
-            ended = False
+            answer_fragments = []
+            stream_finished = False
             async with client.stream(
-                "POST", ENDPOINT, headers=provider.headers(), json=body
+                "POST", ENDPOINT, headers=provider.headers(), json=request_body
             ) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
@@ -136,18 +136,18 @@ async def run_agent(provider, server, messages):
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
-                        ended = True
+                        stream_finished = True
                         break
                     chunk = json.loads(data)
-                    for key in totals:
-                        totals[key] += (chunk.get("usage") or {}).get(key, 0) or 0
+                    for key in usage_totals:
+                        usage_totals[key] += (chunk.get("usage") or {}).get(key, 0) or 0
                     for choice in chunk.get("choices", []):
-                        ended |= choice.get("finish_reason") is not None
-                        delta = choice.get("delta") or {}
-                        if value := delta.get("content"):
-                            answer.append(value)
+                        stream_finished |= choice.get("finish_reason") is not None
+                        message_delta = choice.get("delta") or {}
+                        if value := message_delta.get("content"):
+                            answer_fragments.append(value)
                             yield {"type": "delta", "text": value}
-                        for call in delta.get("tool_calls", []):
+                        for call in message_delta.get("tool_calls", []):
                             entry = tool_calls.setdefault(
                                 call["index"],
                                 {
@@ -161,26 +161,29 @@ async def run_agent(provider, server, messages):
                                 entry["function"][key] += (
                                     call.get("function") or {}
                                 ).get(key) or ""
-            if not ended:
+            if not stream_finished:
                 raise RuntimeError("Поток ответа прервался.")
             if not tool_calls:
-                if not "".join(answer).strip():
+                if not "".join(answer_fragments).strip():
                     raise RuntimeError("Модель вернула пустой ответ.")
-                yield {"type": "complete", "usage": totals}
+                yield {"type": "complete", "usage": usage_totals}
                 return
-            if len(tool_calls) > MAX_TOOL_CALLS - calls or index == MAX_ROUNDS - 1:
+            if (
+                len(tool_calls) > MAX_TOOL_CALLS - tool_call_count
+                or round_index == MAX_ROUNDS - 1
+            ):
                 raise RuntimeError("Рок исчерпал лимит инструментов для этого вопроса.")
-            if answer:
+            if answer_fragments:
                 yield {"type": "reset"}
             messages.append(
                 {
                     "role": "assistant",
-                    "content": "".join(answer) or None,
+                    "content": "".join(answer_fragments) or None,
                     "tool_calls": list(tool_calls.values()),
                 }
             )
             for entry in tool_calls.values():
-                calls += 1
+                tool_call_count += 1
                 name = entry["function"]["name"]
                 yield {"type": "tool", "name": name}
                 try:

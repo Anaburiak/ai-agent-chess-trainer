@@ -77,13 +77,13 @@ def biggest_gain(rows, color):
     best = max(candidates, key=lambda pair: pair[0], default=None)
     if best is None:
         return None
-    gain, row = best
+    gain_cp, row = best
     return {
         "ply": row["ply"],
         "move_number": row["move_number"],
         "color": row["color"],
         "san": row["san"],
-        "gain_cp": gain,
+        "gain_cp": gain_cp,
         "before_cp": row["player_before"]["cp"],
         "after_cp": row["player_after"]["cp"],
     }
@@ -158,7 +158,7 @@ def game_tools(library, game, mode, report, material_search=None, preview=None):
             if report
             else library.inspect(board, settings)
         )
-        info = compact_position(result)
+        position_analysis = compact_position(result)
         variants = [
             {
                 "ply": ply,
@@ -166,18 +166,21 @@ def game_tools(library, game, mode, report, material_search=None, preview=None):
                 "uci": line["pv_uci"],
                 "label": " ".join(line["pv_san"][:5]),
             }
-            for line in info["lines"]
+            for line in position_analysis["lines"]
             if line["pv_uci"]
         ]
         return {
             "ply": ply,
             "side_to_move": "white" if board.turn else "black",
-            "best_next_move": info["lines"][0]["pv_san"][0] if variants else None,
+            "best_next_move": position_analysis["lines"][0]["pv_san"][0]
+            if variants
+            else None,
             "variants": variants,
             "first_move_facts": next_move_facts(
-                board, info["lines"][0] if info["lines"] else None
+                board,
+                position_analysis["lines"][0] if position_analysis["lines"] else None,
             ),
-            **info,
+            **position_analysis,
         }
 
     @server.tool(structured_output=True)

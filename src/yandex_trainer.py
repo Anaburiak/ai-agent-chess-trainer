@@ -101,15 +101,20 @@ def configured_trainer():
     def setting(name, default=""):
         return (os.getenv(name, local.get(name) or default) or "").strip()
 
-    key, folder = setting("YANDEX_API_KEY"), setting("YANDEX_FOLDER_ID")
-    if key and folder:
-        return YandexTrainer(
-            key,
-            folder,
-            setting("YANDEX_MODEL", "yandexgpt-5.1"),
-            rpm=max(1, min(60, int(setting("YANDEX_RPM", "12")))),
-            max_output_tokens=max(
-                100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "260")))
-            ),
-        )
-    return None
+    key = setting("YANDEX_API_KEY")
+    folder = setting("YANDEX_FOLDER_ID")
+    if not key or not folder:
+        return None
+
+    model = setting("YANDEX_MODEL", "yandexgpt-5.1")
+    requests_per_minute = max(1, min(60, int(setting("YANDEX_RPM", "12"))))
+    output_token_limit = max(
+        100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "260")))
+    )
+    return YandexTrainer(
+        key,
+        folder,
+        model,
+        rpm=requests_per_minute,
+        max_output_tokens=output_token_limit,
+    )

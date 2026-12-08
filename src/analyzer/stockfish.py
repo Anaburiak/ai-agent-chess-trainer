@@ -108,44 +108,52 @@ def position(board, engine, settings):
 
 
 def compare(before, after, color):
-    first = before["lines"][0]
-    previous, current = first[color], after["lines"][0][color]
+    best_line = before["lines"][0]
+    player_score_before, player_score_after = best_line[color], after["lines"][0][color]
     cpl = None
-    if previous["cp"] is not None and current["cp"] is not None:
-        cpl = max(0, previous["cp"] - current["cp"])
-        label = classify_cpl(cpl)
-    elif previous["mate_winning"] and not current["mate_winning"]:
-        label = "Пропущенный мат"
-    elif current["mate_winning"] is False and previous["mate_winning"] is not False:
-        label = "Допущен мат"
-    elif previous["mate_winning"] is False and current["cp"] is not None:
-        label = "Уход от мата"
+    if player_score_before["cp"] is not None and player_score_after["cp"] is not None:
+        cpl = max(0, player_score_before["cp"] - player_score_after["cp"])
+        classification = classify_cpl(cpl)
+    elif player_score_before["mate_winning"] and not player_score_after["mate_winning"]:
+        classification = "Пропущенный мат"
+    elif (
+        player_score_after["mate_winning"] is False
+        and player_score_before["mate_winning"] is not False
+    ):
+        classification = "Допущен мат"
+    elif (
+        player_score_before["mate_winning"] is False
+        and player_score_after["cp"] is not None
+    ):
+        classification = "Уход от мата"
     else:
-        label = "Форсированный мат"
+        classification = "Форсированный мат"
     return {
         "cpl": cpl,
-        "classification": label,
-        "best_move_uci": next(iter(first["pv_uci"]), None),
-        "best_move_san": next(iter(first["pv_san"]), None),
+        "classification": classification,
+        "best_move_uci": next(iter(best_line["pv_uci"]), None),
+        "best_move_san": next(iter(best_line["pv_san"]), None),
         "before": before,
         "after": after,
-        "player_before": previous,
-        "player_after": current,
+        "player_before": player_score_before,
+        "player_after": player_score_after,
     }
 
 
 def analyze_game(game, engine, settings, progress=None):
     board = chess.Board(game["initial_fen"])
     before = position(board, engine, settings)
-    rows = []
-    for move in game["moves"]:
-        board.push_uci(move["uci"])
+    analyzed_moves = []
+    for game_move in game["moves"]:
+        board.push_uci(game_move["uci"])
         after = position(board, engine, settings)
-        rows.append({**move, **compare(before, after, move["color"])})
+        analyzed_moves.append(
+            {**game_move, **compare(before, after, game_move["color"])}
+        )
         before = after
         if progress:
-            progress(len(rows))
-    return rows
+            progress(len(analyzed_moves))
+    return analyzed_moves
 
 
 def analyze_move(fen_before, fen_after, color, engine):

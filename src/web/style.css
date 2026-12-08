@@ -1,3 +1,5 @@
+/* Theme and controls */
+
 * {
   box-sizing: border-box;
 }
@@ -62,6 +64,8 @@ button.primary {
 button.primary:hover {
   background: #ffd2a5;
 }
+/* Application header and layout */
+
 header {
   min-height: 65px;
   display: flex;
@@ -218,6 +222,8 @@ aside {
   border: 1px solid var(--border);
   border-radius: 14px;
 }
+/* Board, players and navigation */
+
 .tabletop {
   padding: 0 12px;
 }
@@ -389,6 +395,8 @@ output {
 .panel p:empty {
   display: none;
 }
+/* Trainer card */
+
 #coach {
   background: #27222b;
   border: 1px solid #5b4758;
@@ -502,6 +510,8 @@ textarea {
   padding: 3px 9px;
   font-weight: bold;
 }
+/* Move history and game overview */
+
 .notation,
 .turn {
   display: grid;
@@ -577,6 +587,8 @@ summary {
 #export {
   font-size: 12px;
 }
+/* PGN import */
+
 dialog {
   border: 1px solid #665565;
   background: #242128;
@@ -603,6 +615,8 @@ button[hidden],
 [hidden] {
   display: none !important;
 }
+/* Responsive layout */
+
 @media (min-width: 1051px) {
   .studio {
     width: 100%;
@@ -739,6 +753,8 @@ button[hidden],
   gap: 4px;
   min-height: 30px;
 }
+/* Conversation */
+
 #chatLog {
   display: flex;
   flex-direction: column;

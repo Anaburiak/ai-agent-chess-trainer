@@ -67,6 +67,7 @@ def create_app(path=None, trainer: Trainer | None = None, material_search=None):
             ).fetchone()
         return row[0] if row else None
 
+    # Capabilities and tools used by the board.
     @app.get("/api/trainer")
     def trainer_status():
         return {"connected": trainer is not None}
@@ -83,6 +84,7 @@ def create_app(path=None, trainer: Trainer | None = None, material_search=None):
             positions.append(board.fen())
         return {"positions": positions}
 
+    # PGN library.
     @app.get("/api/games")
     def games():
         return lib().games()
@@ -119,6 +121,7 @@ def create_app(path=None, trainer: Trainer | None = None, material_search=None):
                 db.execute("DELETE FROM reports WHERE id=?", (str(id),))
         return {"deleted": True}
 
+    # The background worker persists the report; the routes below expose its progress.
     def run(game, mode, settings, key):
         def progress(count):
             with lock:

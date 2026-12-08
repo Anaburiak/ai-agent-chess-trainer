@@ -1,10 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 190" role="img" aria-label="Рок, ворон в янтарном визоре">
-<defs><linearGradient id="hood" x2=".8" y2="1"><stop stop-color="#655076"/><stop offset="1" stop-color="#222430"/></linearGradient><linearGradient id="glass" x2="1" y2=".6"><stop stop-color="#fff5a8"/><stop offset=".48" stop-color="#ffbd56"/><stop offset="1" stop-color="#f67442"/></linearGradient></defs>
-<circle cx="123" cy="93" r="77" fill="#ad819f" opacity=".14"/><circle cx="123" cy="93" r="72" stroke="#cfacb5" opacity=".25" fill="none" stroke-dasharray="2 7"/>
-<path d="m19 187 26-30 38-15 17-28 58-4 14 29 27 16 21 32z" fill="#22222b"/><path d="m37 187 20-29 34-15 13-27 53 5 4 25-42 41z" fill="url(#hood)"/><path d="m82 151 25-28 44-1-12 21-26 20z" fill="#141820"/>
-<path d="m74 123-27-7 12-10-28-3 19-16-16-2 33-22-10-8 30-7 16-22 8 6 25-16-1 12 23-10-7 13 19 1-10 9 14 10 5 18-14 40-27 24-24 6-25-3z" fill="#25252f"/>
-<path d="m62 78 22-21 25-12 42-7-16 10 26-4 9 12-38-1-37 18z" fill="#797088"/><path d="m46 102 37-30 54-18-28 20-39 24z" fill="#494352"/><path d="m65 113 35-26 27-9-24 24-17 10z" fill="#514957"/>
-<path d="m124 78 37-18 17 10 33 23-33 3-37-4z" fill="#d0a589"/><path d="m146 87 32-10 33 16-35 5-28 14-9-4z" fill="#353039"/><path d="m174 83 21 7-25 1z" fill="#6d5351"/>
-<path d="m84 72 37-11 47-8 12 8-11 27-46 12-16-6-4-10-19 2z" fill="#161922"/><path d="m105 72 62-14 8 4-11 20-40 12-12-5z" fill="url(#glass)"/><path d="m117 74 40-10-21 12-16 4z" fill="#ffedbd"/><path d="m134 78 21-9-8 9-12 4z" fill="#422c34"/><path d="m90 70-12 5 4 17 13-5z" fill="#bba9b0"/>
-<path d="m82 117 29-19-9 13-8 8 22-8-13 13 23-6-15 12 25-5-17 12-23 4z" fill="#625564"/><path d="m71 153 38 16 39-27-21 34-19 10-42-25z" fill="#c59079"/><path d="m72 158 35 17 32-20-18 22-14 7-39-21z" fill="#54404e"/><path d="m54 178 15-12 18 10-7 11H51z" fill="#716079"/>
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 220 190"
+  role="img"
+  aria-label="Рок, ворон в янтарном визоре"
+>
+  <defs>
+    <linearGradient id="hood" x2=".8" y2="1">
+      <stop stop-color="#655076" />
+      <stop offset="1" stop-color="#222430" />
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".6">
+      <stop stop-color="#fff5a8" />
+      <stop offset=".48" stop-color="#ffbd56" />
+      <stop offset="1" stop-color="#f67442" />
+    </linearGradient>
+  </defs>
+  <circle cx="123" cy="93" r="77" fill="#ad819f" opacity=".14" />
+  <circle
+    cx="123"
+    cy="93"
+    r="72"
+    stroke="#cfacb5"
+    opacity=".25"
+    fill="none"
+    stroke-dasharray="2 7"
+  />
+  <path d="m19 187 26-30 38-15 17-28 58-4 14 29 27 16 21 32z" fill="#22222b" />
+  <path d="m37 187 20-29 34-15 13-27 53 5 4 25-42 41z" fill="url(#hood)" />
+  <path d="m82 151 25-28 44-1-12 21-26 20z" fill="#141820" />
+  <path
+    d="m74 123-27-7 12-10-28-3 19-16-16-2 33-22-10-8 30-7 16-22 8 6 25-16-1 12 23-10-7 13 19 1-10 9 14 10 5 18-14 40-27 24-24 6-25-3z"
+    fill="#25252f"
+  />
+  <path
+    d="m62 78 22-21 25-12 42-7-16 10 26-4 9 12-38-1-37 18z"
+    fill="#797088"
+  />
+  <path d="m46 102 37-30 54-18-28 20-39 24z" fill="#494352" />
+  <path d="m65 113 35-26 27-9-24 24-17 10z" fill="#514957" />
+  <path d="m124 78 37-18 17 10 33 23-33 3-37-4z" fill="#d0a589" />
+  <path d="m146 87 32-10 33 16-35 5-28 14-9-4z" fill="#353039" />
+  <path d="m174 83 21 7-25 1z" fill="#6d5351" />
+  <path d="m84 72 37-11 47-8 12 8-11 27-46 12-16-6-4-10-19 2z" fill="#161922" />
+  <path d="m105 72 62-14 8 4-11 20-40 12-12-5z" fill="url(#glass)" />
+  <path d="m117 74 40-10-21 12-16 4z" fill="#ffedbd" />
+  <path d="m134 78 21-9-8 9-12 4z" fill="#422c34" />
+  <path d="m90 70-12 5 4 17 13-5z" fill="#bba9b0" />
+  <path
+    d="m82 117 29-19-9 13-8 8 22-8-13 13 23-6-15 12 25-5-17 12-23 4z"
+    fill="#625564"
+  />
+  <path d="m71 153 38 16 39-27-21 34-19 10-42-25z" fill="#c59079" />
+  <path d="m72 158 35 17 32-20-18 22-14 7-39-21z" fill="#54404e" />
+  <path d="m54 178 15-12 18 10-7 11H51z" fill="#716079" />
 </svg>

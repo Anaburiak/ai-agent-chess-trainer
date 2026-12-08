@@ -108,17 +108,17 @@ def parse_pgn(text: str) -> dict:
     stream = io.StringIO(text)
     games, errors = [], []
     while True:
-        start = stream.tell()
+        game_start = stream.tell()
         game = chess.pgn.read_game(stream)
         if game is None:
             break
-        number = len(games) + len(errors) + 1
-        if number > MAX_GAMES:
+        game_number = len(games) + len(errors) + 1
+        if game_number > MAX_GAMES:
             raise ValueError("За один импорт можно добавить до 20 партий")
         try:
-            games.append(_parse(game, text[start : stream.tell()]))
+            games.append(_parse(game, text[game_start : stream.tell()]))
         except ValueError as exc:
-            errors.append({"game": number, "message": str(exc)})
+            errors.append({"game": game_number, "message": str(exc)})
     return {"games": games, "errors": errors}
 
 
@@ -141,8 +141,8 @@ def analyze_pgn(file_path, reports_dir=REPORTS_DIR, engine_path=None) -> list[di
         with engine_session(settings, engine_path) as engine:
             for game in games:
                 game["moves"] = analyze_game(game, engine, settings)
-                target = directory / f"game_report_{game['game_id']}.json"
-                target.write_text(
+                report_path = directory / f"game_report_{game['game_id']}.json"
+                report_path.write_text(
                     json.dumps(game, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
     return games

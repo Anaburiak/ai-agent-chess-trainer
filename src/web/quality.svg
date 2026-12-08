@@ -1,12 +1,199 @@
 <svg xmlns="http://www.w3.org/2000/svg">
-  <symbol id="brilliant" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#73e0d4" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">!!</text></symbol>
-  <symbol id="great" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#8bc5f9" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">!</text></symbol>
-  <symbol id="best" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#77d896" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">★</text></symbol>
-  <symbol id="excellent" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#c2e9a1" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">✓</text></symbol>
-  <symbol id="good" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#9cbfaa" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">✓</text></symbol>
-  <symbol id="book" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#e5cbaa" stroke="#28222c" stroke-width="1"/><path d="M12 17c-2-2-4-2-6-2V7c2 0 4 0 6 2 2-2 4-2 6-2v8c-2 0-4 0-6 2zm0 0V9" fill="none" stroke="#25212b" stroke-width="1.5" stroke-linejoin="round"/></symbol>
-  <symbol id="inaccuracy" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#efd368" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">?!</text></symbol>
-  <symbol id="mistake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#ffac72" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">?</text></symbol>
-  <symbol id="miss" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#ff936e" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">×</text></symbol>
-  <symbol id="blunder" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#ffa0aa" stroke="#28222c" stroke-width="1"/><text x="12" y="12" dy=".36em" text-anchor="middle" fill="#25212b" font-family="system-ui,sans-serif" font-size="12" font-weight="800">??</text></symbol>
+  <symbol id="brilliant" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#73e0d4"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >!!</text>
+  </symbol>
+  <symbol id="great" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#8bc5f9"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >!</text>
+  </symbol>
+  <symbol id="best" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#77d896"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >★</text>
+  </symbol>
+  <symbol id="excellent" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#c2e9a1"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >✓</text>
+  </symbol>
+  <symbol id="good" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#9cbfaa"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >✓</text>
+  </symbol>
+  <symbol id="book" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#e5cbaa"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <path
+      d="M12 17c-2-2-4-2-6-2V7c2 0 4 0 6 2 2-2 4-2 6-2v8c-2 0-4 0-6 2zm0 0V9"
+      fill="none"
+      stroke="#25212b"
+      stroke-width="1.5"
+      stroke-linejoin="round"
+    />
+  </symbol>
+  <symbol id="inaccuracy" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#efd368"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >?!</text>
+  </symbol>
+  <symbol id="mistake" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#ffac72"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >?</text>
+  </symbol>
+  <symbol id="miss" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#ff936e"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >×</text>
+  </symbol>
+  <symbol id="blunder" viewBox="0 0 24 24">
+    <circle
+      cx="12"
+      cy="12"
+      r="11"
+      fill="#ffa0aa"
+      stroke="#28222c"
+      stroke-width="1"
+    />
+    <text
+      x="12"
+      y="12"
+      dy=".36em"
+      text-anchor="middle"
+      fill="#25212b"
+      font-family="system-ui,sans-serif"
+      font-size="12"
+      font-weight="800"
+    >??</text>
+  </symbol>
 </svg>
