@@ -1,25 +1,23 @@
 import json
-import os
-import sys
 from pathlib import Path
 from uuid import uuid4
 
 import chess.engine
-
-# # Поднимаемся на 2 уровня вверх от текущего файла (parser -> src) и добавляем в пути
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
 import chess.pgn
+
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 from analyzer.stockfish import analyze_move
 
-REPORTS_DIR = (
-    Path(r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data")
-    / "processed_games"
-)
+REPORTS_DIR = BASE_DIR / "data" / "processed_games"
 REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-
-engine_path = r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\src\analyzer\stockfish-windows-x86-64-universal\stockfish\stockfish-windows-x86-64-universal.exe"
+ENGINE_PATH = (
+    BASE_DIR
+    / "analyzer"
+    / "stockfish-windows-x86-64-universal"
+    / "stockfish"
+    / "stockfish-windows-x86-64-universal.exe"
+)
 
 
 def load_game_report(file) -> dict:
@@ -120,7 +118,7 @@ def validate_game_report(load_game_result: dict) -> bool:
 
 
 def analyze_pgn(
-    file_path, reports_dir=REPORTS_DIR, engine_path=engine_path
+    file_path, reports_dir=REPORTS_DIR, engine_path=ENGINE_PATH
 ) -> list[dict]:
     engine = chess.engine.SimpleEngine.popen_uci(engine_path)
     try:
@@ -143,10 +141,14 @@ def analyze_pgn(
                     "metadata": {
                         "white": game.headers.get("White", None),
                         "black": game.headers.get("Black", None),
-                        "white_elo": game.headers.get("WhiteElo", None),
-                        "black_elo": game.headers.get("BlackElo", None),
+                        "white_elo": int(game.headers.get("WhiteElo"))
+                        if game.headers.get("WhiteElo") is not None
+                        else None,
+                        "black_elo": int(game.headers.get("BlackElo"))
+                        if game.headers.get("BlackElo") is not None
+                        else None,
                         "result": game.headers.get("Result", None),
-                        "eco": int(game.headers.get("ECO", None)),
+                        "eco": game.headers.get("ECO", None),
                         "date": game.headers.get("Date", None),
                         "source": game.headers.get("Source", "Unknown Source"),
                         "event": game.headers.get("Event", "Unknown Event"),
@@ -167,9 +169,13 @@ def analyze_pgn(
 
                     fen_after = board.fen()  # Получаем FEN после хода
 
-                    cpl_score, best_move_uci, best_move_san, classification = (
-                        analyze_move(fen_before, fen_after, color, engine)
-                    )
+                    (
+                        cpl_score,
+                        best_move_uci,
+                        best_move_san,
+                        classification,
+                        analysis_status,
+                    ) = analyze_move(fen_before, fen_after, color, engine)
 
                     parsed_pgn["moves"].append(
                         {
@@ -182,6 +188,7 @@ def analyze_pgn(
                             "fen_after": fen_after,
                             "cpl": cpl_score,
                             "classification": classification,
+                            "analysis_status": analysis_status,
                             "best_move_uci": best_move_uci,
                             "best_move_san": best_move_san,
                         }
@@ -203,3 +210,11 @@ def analyze_pgn(
         return parsed_games
     finally:
         engine.quit()
+
+
+analyze_pgn(
+    r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn"
+)
+analyze_pgn(
+    r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\data\raw_games\b_Deep Fritz 10 - Kramnik,V (2750) [D10] Man vs Machine Bonn, Germany (2), 27.11.2006.pgn"
+)

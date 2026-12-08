@@ -261,6 +261,7 @@ Wikibooks
 
 Сейчас raise ValueError остановит обработку всего PGN-файла. Для дальнейшей работы лучше научиться отмечать конкретную партию как некорректную и переходить к следующей. Это можно сделать отдельной обработкой исключений вокруг цикла ходов. Пока это не блокирует переход к следующему этапу, но стоит иметь в виду.
 
+
 ```json
 {
     "game_id": "...",
@@ -282,8 +283,102 @@ Wikibooks
 }
 ```
 
-Позже стоит изолировать обработку каждой партии через отдельный try/except.
+```json
+{
+  "game_id": "24ce38d7-c8e0-4933-a6a5-1d18ef259fd2",
+  "metadata": {
+    "white": "Deep Fritz 10",
+    "black": "Kramnik, V.",
+    "white_elo": null,
+    "black_elo": 2750,
+    "result": "1-0",
+    "eco": "D10",
+    "date": "2006.11.27",
+    "source": "Unknown Source",
+    "event": "Man vs Machine"
+  },
+  "moves": [
+    {
+      "ply": 1,
+      "move_number": 1,
+      "color": "white",
+      "san": "d4",
+      "uci": "d2d4",
+      "fen_before": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "fen_after": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+      "cpl": 13,
+      "classification": "Хороший ход",
+      "best_move_uci": "e2e4",
+      "best_move_san": "e4"
+    },
+    {
+      "ply": 2,
+      "move_number": 1,
+      "color": "black",
+      "san": "d5",
+      "uci": "d7d5",
+      "fen_before": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+      "fen_after": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+      "cpl": 1,
+      "classification": "Хороший ход",
+      "best_move_uci": "g8f6",
+      "best_move_san": "Nf6"
+    }]}
+```
 
-Но позже я рекомендую разделить ответственность:
-- load_game_report() — читает JSON;
-- validate_game_report() — проверяет уже загруженный Python-словарь.
+```
+  pytest -s tests/test_model.py::test_t
+```
+
+### schema
+PGN Parser
+    ↓
+GameReport
+    ↓
+Stockfish Analyzer
+    ↓
+GameReport
+    ↓
+RAG / Trainer
+
+
+
+src/
+  models/
+    move.py
+    game_report.py
+    game_metadata.py
+
+  knowledge/
+    loader.py
+    chunker.py
+    vector_store.py
+
+  rag/
+    retriever.py
+    prompt_builder.py
+
+  trainer/
+    trainer_agent.py
+    exercise_checker.py
+
+
+На вход: данные одного хода — позиция до и после, сыгранный ход, лучший ход движка, оценка до и после, CPL и классификация.
+
+На выход: карточка обучения:
+1. Краткое объяснение позиции и сыгранного хода.
+2. Почему ход хороший или плохой — с опорой на анализ Stockfish.
+3. Ссылка на подходящий учебный материал.
+4. Одно упражнение по этой позиции или теме.
+5. Правильный ответ и объяснение для проверки.
+
+
+fen_before	Позиция до хода
+fen_after	Позиция после хода
+san / uci	Сыгранный ход
+best_move_san / best_move_uci	Лучший ход движка
+eval_before_cp	Оценка до хода
+eval_after_cp	Оценка после хода
+cpl	Потеря в сантипешках
+classification	Категория качества
+analysis_status	Статус анализа
