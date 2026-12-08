@@ -48,3 +48,12 @@ def test_yandex_contract(monkeypatch):
 def test_missing_credentials(monkeypatch):
     monkeypatch.setenv("YANDEX_API_KEY", "")
     assert configured_trainer() is None
+
+
+def test_qwen_uses_direct_generation():
+    from src.yandex_trainer import YandexTrainer
+
+    qwen = YandexTrainer("fixture", "folder", "qwen3.6-35b-a3b")
+    assert qwen.generation_options()["reasoning_effort"] == "none"
+    pro = YandexTrainer("fixture", "folder", "yandexgpt-5.1")
+    assert "reasoning_effort" not in pro.generation_options()

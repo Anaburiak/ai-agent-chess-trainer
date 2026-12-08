@@ -45,7 +45,14 @@ class YandexTrainer:
         }
 
     def generation_options(self):
-        return {"model": f"gpt://{self.folder}/{self.model}", "temperature": 0.25}
+        options = {
+            "model": f"gpt://{self.folder}/{self.model}",
+            "temperature": 0.25,
+        }
+        if self.model.startswith("qwen"):
+            # Short topic checks need a direct answer within a tiny token budget.
+            options["reasoning_effort"] = "none"
+        return options
 
     def reserve_request(self):
         now = time.monotonic()
@@ -122,7 +129,7 @@ class YandexTrainer:
                     "x-data-logging-enabled": "false",
                 },
                 json={
-                    "model": f"gpt://{self.folder}/{self.model}",
+                    **self.generation_options(),
                     "temperature": 0.3,
                     "max_tokens": self.max_output_tokens,
                     "messages": [
@@ -163,7 +170,7 @@ def configured_trainer():
     if not key or not folder:
         return None
 
-    model = setting("YANDEX_MODEL", "yandexgpt-5.1")
+    model = setting("YANDEX_MODEL", "qwen3.6-35b-a3b")
     requests_per_minute = max(1, min(60, int(setting("YANDEX_RPM", "12"))))
     output_token_limit = max(
         100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "260")))
