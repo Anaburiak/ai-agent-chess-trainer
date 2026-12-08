@@ -31,13 +31,11 @@
         </div>
         <button id="import" class="primary"><b>＋</b> Добавить PGN</button>
         <div id="library"></div>
-        <details id="overview" hidden open>
-          <summary>Обзор партии</summary>
-          <div id="stats"></div>
-          <button id="export" hidden>↓ Скачать отчёт JSON</button>
-        </details>
+        <a id="overviewLink" class="review-link" href="#overview" hidden
+          >Обзор партии ↓</a
+        >
       </aside>
-      <section class="studio">
+      <section class="studio" id="gameBoard">
         <div class="gameHead">
           <small id="event"></small>
           <h1 id="title">Выберите партию</h1>
@@ -158,6 +156,23 @@
           <div id="variants"></div>
           <button id="back" hidden>Вернуться к партии</button>
         </section>
+      </section>
+      <section
+        class="panel review-panel"
+        id="overview"
+        aria-labelledby="reviewTitle"
+        hidden
+      >
+        <div class="sectionHead">
+          <h2 id="reviewTitle">Обзор партии</h2>
+          <div class="review-actions">
+            <a href="#gameBoard">↑ К доске</a>
+            <button type="button" id="export" hidden>
+              ↓ Скачать отчёт JSON
+            </button>
+          </div>
+        </div>
+        <div id="stats"></div>
       </section>
     </main>
     <dialog id="dialog">

@@ -1,4 +1,4 @@
-"use strict";
+import { renderReview } from "./review.js";
 const elementById = (id) => document.getElementById(id);
 const createButton = (label, onClick, className = "") => {
     const button = document.createElement("button");
@@ -15,6 +15,7 @@ let flipped = false;
 let gameRevision = 0;
 let trainerConnected = false;
 let engineBusy = false;
+let selectReviewPly;
 let previewPositions = [];
 let previewMoves = [];
 let previewStep = 0;
@@ -140,7 +141,10 @@ function navigate(n) {
 }
 function renderGame() {
     refreshCoach();
-    elementById("overview").hidden = !displayedMoves.some((m) => m.before);
+    elementById("overview").hidden = !game;
+    elementById("overviewLink").hidden = !game;
+    if (game)
+        selectReviewPly?.(selectedPly);
     elementById("moveCount").textContent = displayedMoves.length
         ? displayedMoves.length + " полуходов"
         : "";
@@ -153,6 +157,7 @@ function renderGame() {
     if (!game) {
         elementById("board").replaceChildren();
         elementById("history").replaceChildren();
+        selectReviewPly = undefined;
         elementById("decision").textContent = "";
         elementById("arrow").querySelector("line").style.display = "none";
         elementById("back").hidden = true;
@@ -268,67 +273,12 @@ function renderHistory() {
             moveButton.append(icon);
         turn.append(moveButton);
     }
-    const stats = elementById("stats");
-    stats.replaceChildren();
-    const hasAnalysis = displayedMoves.some((move) => move.before);
-    elementById("export").hidden = !hasAnalysis;
-    if (hasAnalysis) {
-        const chart = document.createElement("canvas");
-        chart.width = 500;
-        chart.height = 95;
-        chart.style.width = "100%";
-        chart.setAttribute("aria-label", "Оценка белых по полуходам, шкала от −5 до +5 пешек");
-        const canvasContext = chart.getContext("2d");
-        if (canvasContext) {
-            canvasContext.strokeStyle = "#74857c";
-            canvasContext.beginPath();
-            canvasContext.moveTo(0, 47);
-            canvasContext.lineTo(500, 47);
-            canvasContext.stroke();
-            canvasContext.strokeStyle = "#e9b888";
-            canvasContext.lineWidth = 2;
-            canvasContext.beginPath();
-            displayedMoves.forEach((move, index) => {
-                const score = move.after?.lines[0].white;
-                if (!score)
-                    return;
-                const value = score.cp ?? (score.mate_winning ? 500 : -500), x = (index * 499) / Math.max(1, displayedMoves.length - 1), y = 47 - 45 * Math.max(-1, Math.min(1, value / 500));
-                if (index === 0)
-                    canvasContext.moveTo(x, y);
-                else
-                    canvasContext.lineTo(x, y);
-            });
-            canvasContext.stroke();
-        }
-        const caption = document.createElement("small");
-        caption.textContent = "Оценка белых · от −5 до +5 пешек";
-        stats.append(caption, chart);
-        for (const color of ["white", "black"]) {
-            const sideMoves = displayedMoves.filter((move) => move.color === color);
-            const losses = sideMoves.flatMap((move) => move.cpl === null ? [] : [move.cpl]);
-            const criticalMoves = sideMoves.filter((move) => ["Ошибка", "Зевок", "Допущен мат", "Пропущенный мат"].includes(move.classification || ""));
-            const summaryText = document.createElement("p");
-            summaryText.textContent =
-                (color === "white" ? "Белые" : "Чёрные") +
-                    " · ошибок " +
-                    criticalMoves.length +
-                    " · ср. CPL " +
-                    (losses.length
-                        ? Math.round(losses.reduce((total, loss) => total + loss, 0) / losses.length)
-                        : "—");
-            stats.append(summaryText);
-            const moments = document.createElement("details");
-            const summary = document.createElement("summary");
-            summary.textContent = "Показать ходы (" + criticalMoves.length + ")";
-            moments.append(summary);
-            if (criticalMoves.length)
-                stats.append(moments);
-            criticalMoves.forEach((move) => moments.append(createButton(move.move_number + (color === "white" ? ". " : "… ") + move.san, () => {
-                previewPositions = [];
-                navigate(move.ply);
-            })));
-        }
-    }
+    elementById("export").hidden = !displayedMoves.some((move) => move.before);
+    selectReviewPly = renderReview(elementById("stats"), displayedMoves, game?.metadata, (ply) => {
+        previewPositions = [];
+        navigate(ply);
+    });
+    selectReviewPly?.(selectedPly);
 }
 async function refreshAnalysis(ticket) {
     if (!game)
@@ -533,6 +483,7 @@ let failedChatInput;
 let chatAbortController;
 let chatReady = false;
 const questionField = elementById("question");
+const chatSessionHeaders = { "X-Chat-Session": crypto.randomUUID() };
 function renderChat() {
     const view = elementById("chatLog");
     view.replaceChildren();
@@ -550,7 +501,15 @@ function renderChat() {
         user.className = "chatUser";
         user.textContent = turn.question;
         const context = document.createElement("small");
-        context.textContent = "Позиция · " + turn.ply + " полуход";
+        const discussed = turn.discussed_move;
+        context.textContent = discussed
+            ? "Разбираем · " +
+                discussed.move_number +
+                (discussed.color === "black" ? "… " : ". ") +
+                discussed.san
+            : turn.ply
+                ? "Доска · полуход " + turn.ply
+                : "Доска · начало партии";
         user.append(context);
         const row = document.createElement("div");
         row.className = "chatReply";
@@ -566,6 +525,12 @@ function renderChat() {
         }
         else
             text.textContent = "Ответ прерван.";
+        if (turn.verified_threat_chain) {
+            const proof = document.createElement("small");
+            proof.className = "chat-verified-threat";
+            proof.textContent = turn.verified_threat_chain;
+            text.append(proof);
+        }
         for (const variant of turn.variants || []) {
             const button = createButton("На доску · " + variant.label, reportAsyncErrors(async () => {
                 const id = chatGameId;
@@ -622,7 +587,7 @@ async function openChat(id) {
     if (!id)
         return;
     try {
-        const data = await request("/api/games/" + id + "/chat");
+        const data = await request("/api/games/" + id + "/chat", { headers: chatSessionHeaders });
         if (chatGameId === id) {
             chatHistory = data.messages;
             chatReady = true;
@@ -649,7 +614,7 @@ async function sendChat(input) {
     try {
         const response = await fetch("/api/games/" + id + "/chat", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { ...chatSessionHeaders, "Content-Type": "application/json" },
             body: JSON.stringify(input),
             signal: abort.signal,
         });
@@ -745,7 +710,10 @@ elementById("clearChat").onclick = reportAsyncErrors(async () => {
     const id = chatGameId;
     if (!id || !confirm("Очистить переписку по этой партии?"))
         return;
-    await request("/api/games/" + id + "/chat", { method: "DELETE" });
+    await request("/api/games/" + id + "/chat", {
+        method: "DELETE",
+        headers: chatSessionHeaders,
+    });
     if (chatGameId === id) {
         chatHistory = [];
         streamingTurn = undefined;

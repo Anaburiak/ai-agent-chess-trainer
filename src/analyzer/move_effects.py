@@ -13,6 +13,12 @@ NOTATION_ALIASES = str.maketrans("ФЛСКавсен", "QRBNabceh")
 
 
 # Limit long threat lists to the most valuable targets.
+NUMBERED_TURN = re.compile(
+    r"(?<!\w)([1-9]\d{0,8})(?:\s*[-–](?:й|м|ом|го|ый))?"
+    r"\s+(?:полный\s+)?ход\w*(?:\s+(бел\w*|ч[её]рн\w*))?",
+    re.IGNORECASE,
+)
+
 PIECE_PRIORITY = {
     chess.KING: 6,
     chess.QUEEN: 5,
@@ -54,7 +60,25 @@ def mentioned_moves(text, moves, selected_ply):
             found.append(match)
         if len(found) == 2:
             break
-    return found
+    if found:
+        return found
+    for reference in NUMBERED_TURN.finditer(text):
+        number, color_word = reference.groups()
+        if color_word is None:
+            sides = set(re.findall(r"\b(бел|ч[её]рн)\w*", text.lower()))
+            color_word = next(iter(sides)) if len(sides) == 1 else None
+        color = (
+            None
+            if color_word is None
+            else ("white" if color_word.lower().startswith("бел") else "black")
+        )
+        candidates = matching_moves(moves, number=int(number), color=color)
+        if len(candidates) == 1:
+            return candidates
+        selected = next((row for row in candidates if row["ply"] == selected_ply), None)
+        if selected:
+            return [selected]
+    return []
 
 
 def piece_on(board, square):
@@ -92,6 +116,7 @@ def new_attacks(before, after, attacker, move):
                 {
                     "attacker": piece_on(after, square),
                     "target": piece_on(after, target),
+                    "target_color": "white" if piece.color else "black",
                 }
             )
     targets.sort(
@@ -139,7 +164,7 @@ def move_effects(board, move):
         and (board.piece_at(square) != piece or not board.is_pinned(opponent, square))
     ]
     gained_control = after.attacks(move.to_square) - board.attacks(move.from_square)
-    defended = gained_control & after.occupied_co[side]
+    defended = gained_control & after.occupied_co[side] & ~after.kings
     center = gained_control & chess.SquareSet([chess.D4, chess.E4, chess.D5, chess.E5])
     return {
         "san": san,

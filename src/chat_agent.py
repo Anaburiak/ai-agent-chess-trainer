@@ -7,7 +7,8 @@ from pathlib import Path
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from src.analyzer.move_effects import mentioned_moves, move_effects, principal_reply
+from src.analyzer.move_effects import mentioned_moves, principal_reply
+from src.analyzer.threats import tactical_context
 from src.coach_tools import move_summary, next_move_facts
 from src.service import board_at
 from src.yandex_trainer import ENDPOINT
@@ -72,19 +73,25 @@ def move_evidence_for_chat(game, board, ply, report, question):
         for row in named:
             origin = board_at(game, row["ply"] - 1)
             played = origin.parse_uci(row["uci"])
-            facts = move_effects(origin, played)
+            facts = tactical_context(origin, played)
             facts.update(ply=row["ply"], move_number=row["move_number"])
             if report:
                 origin.push(played)
-                line = report[row["ply"] - 1]["after"]["lines"][0]
+                analysis = report[row["ply"] - 1]
+                line = analysis["after"]["lines"][0]
                 facts["stockfish_reply"] = principal_reply(origin, line["pv_uci"])
+                facts["stockfish_alternatives"] = [
+                    {"san": choice["pv_san"][0], "mover_score": choice[row["color"]]}
+                    for choice in analysis["before"]["lines"]
+                    if choice["pv_san"]
+                ]
             evidence["named_played_moves"].append(
                 {key: value for key, value in facts.items() if value}
             )
     elif ply or board.move_stack:
         origin = board.copy()
         played = origin.pop()
-        facts = move_effects(origin, played)
+        facts = tactical_context(origin, played)
         evidence["move_into_current_board"] = {
             key: value for key, value in facts.items() if value
         }
@@ -117,6 +124,7 @@ def messages_for(context, history, question):
                             "fen": turn["fen"],
                             "question": turn["question"][:500],
                             "board_evidence": turn.get("board_evidence"),
+                            "discussed_move": turn.get("discussed_move"),
                         }
                     ),
                 },

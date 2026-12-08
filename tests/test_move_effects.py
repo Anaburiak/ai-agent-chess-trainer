@@ -90,3 +90,64 @@ def test_chat_preloads_named_move_from_open_game_and_selected_move():
     board.push_san("e4")
     selected = move_evidence_for_chat(game, board, 1, None, "Зачем этот ход?")
     assert selected["move_into_current_board"]["newly_controlled_center"] == ["d5"]
+
+
+def test_byrne_fischer_qb4_answers_rook_threat_opened_by_axb6():
+    from src.analyzer.threats import tactical_context
+    from src.parser.pgn_parser import parse_file
+    from src.service import DEMO, board_at
+
+    game = parse_file(DEMO)["games"][0]
+    board = board_at(game, 46)
+    facts = tactical_context(board, board.parse_san("Qb4"), detailed=True)
+    assert facts["previous_move"]["san"] == "axb6"
+    assert facts["answers_new_threats"][0] == {
+        "attacker": {"piece": "rook", "square": "a8"},
+        "target": {"piece": "queen", "square": "a3"},
+        "capture_san": "Rxa3",
+        "legal_recaptures": [],
+        "opened_by_vacating": "a7",
+    }
+    assert facts["escapes_capture"]["to"] == "b4"
+    assert all(
+        term in facts["verified_threat_chain"] for term in ("axb6", "a7", "Rxa3", "b4")
+    )
+    assert facts["can_be_captured_by"] == [] and not facts["only_legal_move"]
+    assert any(
+        hit["capture_san"] == "Nxd1" for hit in facts["remaining_enemy_captures"]
+    )
+    position = move_evidence_for_chat(
+        game, board_at(game, 0), 0, None, "24 ход белых зачем был сделан?"
+    )
+    assert position["named_played_moves"][0]["ply"] == 47
+
+
+def test_reinforcement_and_countercheck_are_distinct():
+    from src.analyzer.threats import tactical_context
+
+    board = chess.Board("3rk3/8/8/8/3Q4/8/8/R3K3 w - - 0 1")
+    facts = tactical_context(board, board.parse_san("Rd1"))
+    assert {"piece": "queen", "square": "d4"} in facts["newly_defended"]
+    assert facts["remaining_enemy_captures"][0]["legal_recaptures"] == ["Rxd4"]
+    board = chess.Board("3rk3/8/8/8/2BQ4/8/8/4K3 w - - 0 1")
+    facts = tactical_context(board, board.parse_san("Bb5+"))
+    assert facts["gives_check"]
+    assert facts["other_resolved_captures"][0]["capture_san"] == "Rxd4"
+    assert not facts["escapes_capture"]
+
+
+def test_fork_mate_prevention_and_forced_response():
+    from src.analyzer.threats import tactical_context
+
+    board = chess.Board("q3k3/8/8/1N6/8/8/7K/8 w - - 0 1")
+    facts = tactical_context(board, board.parse_san("Nc7+"))
+    assert {target["square"] for target in facts["fork_targets"]} == {"a8", "e8"}
+
+    board = chess.Board()
+    for san in ("f3", "e5", "g4", "Nc6"):
+        board.push_san(san)
+    assert (
+        "Qh4#" in tactical_context(board, board.parse_san("h4"))["prevents_mate_in_one"]
+    )
+    forced = chess.Board("7k/8/5K2/8/8/8/7R/8 b - - 0 1")
+    assert tactical_context(forced, forced.parse_san("Kg8"))["only_legal_move"]

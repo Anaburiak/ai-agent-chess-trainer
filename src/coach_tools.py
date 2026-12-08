@@ -6,9 +6,10 @@ import chess
 from mcp.server import MCPServer
 from pydantic import Field
 
-from src.analyzer.move_effects import matching_moves, move_effects, principal_reply
+from src.analyzer.move_effects import matching_moves, principal_reply
 from src.analyzer.quality import decorated
 from src.analyzer.stockfish import compare, profile
+from src.analyzer.threats import square_pressure, tactical_context
 from src.mcp_server import Token, check_exercise_solution
 from src.service import board_at, critical, variation
 
@@ -162,13 +163,22 @@ def game_tools(
             if played_move not in board.legal_moves:
                 return {"status": "move_not_found_or_illegal", "move": move}
 
-        effects = move_effects(board, played_move)
+        effects = tactical_context(board, played_move, detailed=True)
         effects["status"] = "ok"
         effects["move_number"] = board.fullmove_number
         board.push(played_move)
         try:
             if played_row and report:
-                analysis = report[played_row["ply"] - 1]["after"]
+                entry = report[played_row["ply"] - 1]
+                analysis = entry["after"]
+                effects["stockfish_alternatives"] = [
+                    {
+                        "san": choice["pv_san"][0],
+                        "mover_score": choice[played_row["color"]],
+                    }
+                    for choice in entry["before"]["lines"]
+                    if choice["pv_san"]
+                ]
             else:
                 analysis = library.inspect(board, settings)
             effects["stockfish_reply"] = principal_reply(
@@ -177,6 +187,13 @@ def game_tools(
         except RuntimeError:
             effects["stockfish_reply"] = None
         return effects
+
+    @server.tool(structured_output=True)
+    def inspect_square(
+        ply: Ply, square: Annotated[str, Field(pattern="^[a-h][1-8]$")]
+    ) -> dict[str, object]:
+        """Get both sides' attackers/defenders, pins and legal captures on a square."""
+        return square_pressure(board_at(game, ply), chess.parse_square(square))
 
     @server.tool(structured_output=True)
     def get_position(ply: Ply) -> dict[str, object]:

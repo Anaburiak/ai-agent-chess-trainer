@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 import chess
 import httpx
@@ -80,7 +81,11 @@ def test_tool_calls_context_and_separate_dialogs(tmp_path, monkeypatch):
     with TestClient(app) as client:
         game = client.get("/api/games").json()[0]["game_id"]
         url = f"/api/games/{game}/chat"
-        response = client.post(url, json={"question": "Проверь ход.", "ply": 1})
+        session = {"X-Chat-Session": str(uuid4())}
+        new_session = {"X-Chat-Session": str(uuid4())}
+        response = client.post(
+            url, json={"question": "Проверь ход.", "ply": 1}, headers=session
+        )
         assert response.status_code == 200
         events = [json.loads(line) for line in response.text.splitlines()]
         assert [x["type"] for x in events] == [
@@ -91,8 +96,14 @@ def test_tool_calls_context_and_separate_dialogs(tmp_path, monkeypatch):
             "complete",
         ]
         assert events[-1]["turn"]["usage"]["prompt_tokens"] == 70
-        assert client.get(url).json()["messages"][0]["answer"] == "Ход нелегален."
-        response = client.post(url, json={"question": "А почему?", "ply": 2})
+        assert (
+            client.get(url, headers=session).json()["messages"][0]["answer"]
+            == "Ход нелегален."
+        )
+        assert client.get(url, headers=new_session).json() == {"messages": []}
+        response = client.post(
+            url, json={"question": "А почему?", "ply": 2}, headers=session
+        )
         assert json.loads(response.text.splitlines()[-1])["type"] == "complete"
         assert json.loads(queries[2]["messages"][-3]["content"])["ply"] == 1
         imported = client.post(
@@ -100,15 +111,23 @@ def test_tool_calls_context_and_separate_dialogs(tmp_path, monkeypatch):
             content="1. e4 *",
             headers={"Content-Type": "application/x-chess-pgn"},
         ).json()["ids"][0]
-        assert client.get(f"/api/games/{imported}/chat").json() == {"messages": []}
+        assert client.get(f"/api/games/{imported}/chat", headers=session).json() == {
+            "messages": []
+        }
         assert (
             client.post(
                 url, json={"question": "X", "ply": 2, "fen": chess.STARTING_FEN}
             ).status_code
             == 409
         )
-        assert client.delete(url).json() == {"messages": []}
-        assert client.get(url).json() == {"messages": []}
+        assert client.delete(url, headers=session).json() == {"messages": []}
+        assert client.get(url, headers=session).json() == {"messages": []}
+        client.post(url, json={"question": "Начали заново.", "ply": 1}, headers=session)
+        assert len(queries[-2]["messages"]) == 2
+
+    with TestClient(create_app(tmp_path / "chat.db", trainer=provider)) as fresh:
+        assert fresh.get(f"/api/games/{game}").status_code == 200
+        assert fresh.get(url, headers=session).json() == {"messages": []}
 
 
 @pytest.mark.parametrize("code", [429, 503])

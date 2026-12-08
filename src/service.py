@@ -81,7 +81,7 @@ class Library:
                 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS reports(id TEXT, mode TEXT, key TEXT, PRIMARY KEY(id,mode));
-                CREATE TABLE IF NOT EXISTS chat(game_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+                DROP TABLE IF EXISTS chat;
             """)
             if db.execute("INSERT OR IGNORE INTO state VALUES ('seeded')").rowcount:
                 game = parse_file(DEMO)["games"][0]
@@ -139,7 +139,6 @@ class Library:
         with self.db() as db:
             if not db.execute("DELETE FROM games WHERE id=?", (str(id),)).rowcount:
                 raise KeyError("Партия не найдена")
-            db.execute("DELETE FROM chat WHERE game_id=?", (str(id),))
 
     def cached(self, key):
         with self.db() as db:

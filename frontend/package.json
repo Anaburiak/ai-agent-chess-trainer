@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node copy-markdown.mjs && tsc",
-    "lint": "eslint app.ts"
+    "lint": "eslint app.ts review.ts"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",

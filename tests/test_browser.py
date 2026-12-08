@@ -77,6 +77,22 @@ def test_browser_workflow(tmp_path):
                         '#status:text("Анализ сохранён")', timeout=30000
                     )
                     page.locator("[data-ply='1'] .quality").wait_for()
+                    chart = page.locator(".review-chart")
+                    chart.wait_for()
+                    stats = page.locator(".review-comparison")
+                    assert "Smoke" in stats.inner_text()
+                    assert stats.locator("tbody tr").count() == 13
+                    played = stats.locator("tr").filter(has_text="Сыграно ходов")
+                    assert played.locator("td").all_inner_texts() == ["2", "2"]
+                    chart.click(
+                        position={"x": chart.bounding_box()["width"] * 0.52, "y": 45}
+                    )
+                    assert page.locator("#counter").inner_text() == "2 / 4"
+                    page.locator(".review-moment").first.click()
+                    expected = page.locator(".review-moment").first.get_attribute(
+                        "data-review-ply"
+                    )
+                    assert page.locator("#counter").inner_text() == f"{expected} / 4"
                     page.locator("[data-ply='1']").click()
                     assert page.locator("#board .quality").count() == 1
                     page.locator("#first").click()
@@ -88,12 +104,16 @@ def test_browser_workflow(tmp_path):
                     assert downloading.value.suggested_filename.endswith(".json")
                     page.locator("#last").click()
                     assert "мат" in page.locator("#score").inner_text()
+                    assert "мат" in page.locator("#reviewChartValue").inner_text()
                     page.route(
                         "**/api/trainer",
                         lambda route: route.fulfill(json={"connected": True}),
                     )
 
+                    session_headers = []
+
                     def mock_chat(route):
+                        session_headers.append(route.request.headers["x-chat-session"])
                         body = route.request.post_data_json
                         assert (
                             body["ply"] == 1
@@ -104,6 +124,12 @@ def test_browser_workflow(tmp_path):
                             "question": body["question"],
                             "ply": 1,
                             "fen": body["fen"],
+                            "discussed_move": {
+                                "ply": 4,
+                                "move_number": 2,
+                                "color": "black",
+                                "san": "Qh4#",
+                            },
                         }
                         route.fulfill(
                             content_type="application/x-ndjson",
@@ -132,6 +158,23 @@ def test_browser_workflow(tmp_path):
                     page.keyboard.insert_text("Поясни.")
                     page.locator("#question").press("Enter")
                     page.wait_for_selector('#chatLog strong:text("Проверенный ответ")')
+                    assert (
+                        "Разбираем · 2… Qh4#"
+                        in page.locator(".chatUser small").inner_text()
+                    )
+                    with page.expect_request(
+                        lambda request: (
+                            request.url.endswith("/chat") and request.method == "GET"
+                        )
+                    ) as reloaded:
+                        page.reload()
+                    assert (
+                        reloaded.value.headers["x-chat-session"] != session_headers[0]
+                    )
+                    page.wait_for_selector('#status:text("Анализ сохранён")')
+                    assert page.locator(".chatUser").count() == 0
+                    assert "Smoke" in page.locator("h1").inner_text()
+                    assert page.locator(".review-comparison").is_visible()
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"

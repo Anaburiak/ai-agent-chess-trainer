@@ -568,14 +568,6 @@ textarea {
 #pv {
   font-family: Consolas, monospace;
 }
-#overview {
-  margin-top: 24px;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
-}
-summary {
-  cursor: pointer;
-}
 #stats {
   font-size: 12px;
   color: var(--muted);
@@ -650,19 +642,6 @@ button[hidden],
   .gameLink {
     padding: 5px;
   }
-  #overview {
-    grid-column: 1/-1;
-    margin: 0;
-    padding: 4px 0;
-  }
-  #overview[open] {
-    max-height: 145px;
-    overflow: auto;
-  }
-  #stats canvas {
-    max-width: 240px;
-    vertical-align: middle;
-  }
 }
 @media (max-width: 700px) {
   header {
@@ -696,12 +675,6 @@ button[hidden],
   }
   #library {
     grid-column: 1/-1;
-  }
-  #overview {
-    display: block;
-  }
-  #overview[open] {
-    max-height: 120px;
   }
   .gameHead h1 {
     font-size: 26px;
@@ -862,4 +835,203 @@ button[hidden],
   font-size: 11px;
   margin-top: 7px;
   color: var(--gold);
+}
+
+/* Game review */
+.review-link {
+  display: block;
+  color: var(--gold);
+  margin: 16px 0;
+  text-decoration: none;
+  font-size: 13px;
+}
+.review-panel#overview {
+  grid-column: 1/-1;
+  width: 100%;
+  margin: 6px 0 0;
+  padding: clamp(16px, 2.4vw, 32px);
+  scroll-margin-top: 16px;
+}
+#gameBoard {
+  scroll-margin-top: 16px;
+}
+.review-panel h2 {
+  font-size: 24px;
+}
+.review-panel h3 {
+  font-size: 15px;
+  margin: 0 0 12px;
+  color: var(--ink);
+}
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.review-actions a {
+  color: var(--gold);
+  font-size: 13px;
+}
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.review-position,
+.review-players {
+  min-width: 0;
+}
+.review-chart-frame,
+.review-players,
+.review-key-moves {
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #1b191f;
+}
+.review-chart {
+  width: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.review-chart text {
+  fill: #c6bac3;
+  font:
+    12px Consolas,
+    monospace;
+}
+.review-chart .review-white-field {
+  fill: #b79c6922;
+}
+.review-chart .review-black-field {
+  fill: #77678c30;
+}
+.review-grid {
+  stroke: #56505c;
+  stroke-dasharray: 3 5;
+  opacity: 0.65;
+}
+.review-zero {
+  stroke: #cab6bc;
+  stroke-width: 1.5;
+}
+.review-score-line {
+  stroke: #edb780;
+  stroke-width: 2.5;
+  fill: none;
+  stroke-linejoin: round;
+}
+.review-key-dot {
+  fill: #f9af88;
+  stroke: #27212b;
+  stroke-width: 1.5;
+}
+.review-selection {
+  stroke: #ecc9a2;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.review-selected-dot {
+  fill: #fff0d9;
+  stroke: #795c53;
+}
+.review-chart-value {
+  display: block;
+  min-height: 20px;
+  text-align: left;
+  color: var(--gold);
+  font-size: 14px;
+}
+.review-chart-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.review-chart-frame input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.review-key-moves {
+  margin-top: 12px;
+}
+#stats .review-moment {
+  display: inline-grid;
+  gap: 4px;
+  margin: 3px 4px 3px 0;
+  text-align: left;
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.review-moment strong {
+  color: var(--ink);
+}
+.review-moment .quality {
+  margin-right: 6px;
+}
+.review-players table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--ink);
+}
+.review-players :is(th, td) {
+  text-align: center;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.review-players thead th {
+  width: 27%;
+  color: var(--gold);
+}
+.review-players thead th:nth-child(2) {
+  width: 46%;
+  color: var(--muted);
+}
+.review-players th small {
+  display: block;
+  font-size: 10px;
+}
+.review-players tbody th {
+  font-weight: 500;
+  color: var(--muted);
+}
+.review-players tbody .quality {
+  margin-right: 5px;
+  width: 17px;
+  height: 17px;
+}
+.review-players .review-chart-note {
+  margin-top: 9px;
+}
+@media (max-width: 850px) {
+  .review-layout {
+    grid-template-columns: 1fr;
+  }
+  .review-link {
+    grid-column: 1/-1;
+    margin: 4px 0;
+  }
+}
+@media (max-width: 500px) {
+  .review-panel h2 {
+    font-size: 19px;
+  }
+  .review-chart-frame,
+  .review-players,
+  .review-key-moves {
+    padding: 9px;
+  }
+}
+.chat-verified-threat {
+  display: block;
+  color: #efd3b2;
+  margin-top: 9px;
+  padding-left: 8px;
+  border-left: 2px solid #c69367;
 }
