@@ -44,7 +44,10 @@ def test_browser_workflow(tmp_path):
                 )
                 page.keyboard.press("ArrowRight")
                 assert page.locator("#counter").inner_text() == "1 / 82"
-                assert page.locator('[data-square="f3"]').inner_text().strip() == "♞"
+                assert (
+                    page.locator('[data-square="f3"] .piece use').get_attribute("href")
+                    == "/pieces.svg#wn"
+                )
                 page.locator("#flip").click()
                 assert (
                     page.locator(".square").first.get_attribute("data-square") == "h1"

@@ -16,7 +16,7 @@ ENDPOINT = "https://ai.api.cloud.yandex.net/v1/chat/completions"
 
 
 class YandexTrainer:
-    def __init__(self, key, folder, model, rpm=12, max_output_tokens=550):
+    def __init__(self, key, folder, model, rpm=12, max_output_tokens=260):
         self._key = key
         self.folder = folder
         self.model = model
@@ -67,7 +67,7 @@ class YandexTrainer:
                 json={
                     "model": f"gpt://{self.folder}/{self.model}",
                     "temperature": 0.3,
-                    "max_tokens": 500,
+                    "max_tokens": self.max_output_tokens,
                     "messages": [
                         {"role": "system", "content": prompt},
                         {
@@ -109,7 +109,7 @@ def configured_trainer():
             setting("YANDEX_MODEL", "yandexgpt-5.1"),
             rpm=max(1, min(60, int(setting("YANDEX_RPM", "12")))),
             max_output_tokens=max(
-                100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "550")))
+                100, min(1500, int(setting("YANDEX_MAX_OUTPUT_TOKENS", "260")))
             ),
         )
     return None

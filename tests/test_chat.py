@@ -128,3 +128,30 @@ def test_upstream_error_does_not_save_history(tmp_path, monkeypatch, code):
         response = client.post(url, json={"question": "Привет", "ply": 0})
         assert json.loads(response.text)["type"] == "error"
         assert client.get(url).json() == {"messages": []}
+
+
+def test_biggest_gain_uses_each_movers_signed_score_and_excludes_mate():
+    from src.coach_tools import biggest_gain
+
+    def move(ply, color, san, before, after):
+        return {
+            "ply": ply,
+            "move_number": (ply + 1) // 2,
+            "color": color,
+            "san": san,
+            "player_before": {"cp": before},
+            "player_after": {"cp": after},
+            "cpl": 0,
+        }
+
+    rows = [
+        move(1, "white", "e4", 10, 25),
+        move(2, "black", "c5", -250, -20),
+        move(3, "white", "Nf3", 260, 310),
+        move(4, "black", "Nc6", -310, None),
+    ]
+    assert biggest_gain(rows, "either")["gain_cp"] == 230
+    assert biggest_gain(rows, "either")["san"] == "c5"
+    assert biggest_gain(rows, "black")["ply"] == 2
+    assert biggest_gain(rows, "white")["san"] == "Nf3"
+    assert biggest_gain(rows[-1:], "either") is None

@@ -1,6 +1,6 @@
 """MCP tool registry scoped to one opened game, shared chess services underneath."""
 
-from typing import Annotated, Protocol
+from typing import Annotated, Literal, Protocol
 
 import chess
 from mcp.server import MCPServer
@@ -63,6 +63,29 @@ def next_move_facts(board, line):
         else chess.piece_name(capture.piece_type)
         if capture
         else None,
+    }
+
+
+def biggest_gain(rows, color):
+    candidates = []
+    for row in rows:
+        if color != "either" and row["color"] != color:
+            continue
+        before, after = row["player_before"]["cp"], row["player_after"]["cp"]
+        if before is not None and after is not None:
+            candidates.append((after - before, row))
+    best = max(candidates, key=lambda pair: pair[0], default=None)
+    if best is None:
+        return None
+    gain, row = best
+    return {
+        "ply": row["ply"],
+        "move_number": row["move_number"],
+        "color": row["color"],
+        "san": row["san"],
+        "gain_cp": gain,
+        "before_cp": row["player_before"]["cp"],
+        "after_cp": row["player_after"]["cp"],
     }
 
 
@@ -180,14 +203,14 @@ def game_tools(library, game, mode, report, material_search=None, preview=None):
             "variants": [{"ply": ply, "fen": fen, "uci": uci, "label": " ".join(san)}],
         }
 
-    @server.tool(structured_output=True)
-    def analyze_game() -> dict[str, object]:
-        """Get whole-game statistics and top critical moves. Uses stored analysis when available."""
+    def whole_game():
+        # A long uncached game would exceed the chat's response budget.
+
         if report is None and len(game["moves"]) > 80:
-            return {
-                "error": "Для длинной партии сначала запусти анализ на панели Stockfish."
-            }
-        rows = (
+            raise ValueError(
+                "Для длинной партии сначала запусти анализ на панели Stockfish."
+            )
+        return (
             report
             if report is not None
             else [
@@ -197,6 +220,18 @@ def game_tools(library, game, mode, report, material_search=None, preview=None):
                 )
             ]
         )
+
+    @server.tool(structured_output=True)
+    def get_biggest_gain(
+        color: Literal["white", "black", "either"] = "either",
+    ) -> dict[str, object]:
+        """Find the played move with largest signed mover CP gain; excludes mate evaluations."""
+        return {"move": biggest_gain(whole_game(), color)}
+
+    @server.tool(structured_output=True)
+    def analyze_game() -> dict[str, object]:
+        """Get whole-game statistics and top critical moves."""
+        rows = whole_game()
         moments = set(critical(rows))
         summary = {}
         for color in ("white", "black"):

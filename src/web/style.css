@@ -307,11 +307,6 @@ output {
   display: grid;
   place-items: center;
   background: #e6d6c1;
-  font:
-    9.8cqw/1 "Segoe UI Symbol",
-    "DejaVu Sans",
-    serif;
-  color: #26252c;
   user-select: none;
 }
 .dark {
@@ -320,10 +315,12 @@ output {
 .last {
   box-shadow: inset 0 0 0 100px #ecb15765;
 }
-.whitePiece {
-  color: #fff7e7;
-  -webkit-text-stroke: 0.9px #39313a;
-  text-shadow: 0 1px 1px #201d24;
+.piece {
+  display: block;
+  width: 84%;
+  height: 84%;
+  filter: drop-shadow(0 1px 1px #30202a4d);
+  pointer-events: none;
 }
 .coord {
   position: absolute;

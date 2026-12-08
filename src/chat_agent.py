@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from src.coach_tools import compact_position, move_summary, next_move_facts
+from src.coach_tools import move_summary, next_move_facts
 from src.yandex_trainer import ENDPOINT
 
 SYSTEM = Path(__file__).with_name("rok.md").read_text(encoding="utf-8")
@@ -31,7 +31,9 @@ def context_for(game, board, ply, mode, report):
             key: (game["metadata"].get(key) or "")[:120]
             for key in ("white", "black", "result", "eco", "event")
         },
-        "nearby": [move_summary(row) for row in moves[max(0, ply - 3) : ply + 3]],
+        "nearby": [
+            [row["ply"], row["san"]] for row in moves[max(0, ply - 2) : ply + 2]
+        ],
     }
     if report:
         if ply:
@@ -39,10 +41,16 @@ def context_for(game, board, ply, mode, report):
             context["last_played_move"]["best_before_that_move"] = context[
                 "last_played_move"
             ].pop("best_move_san")
-        context["current_board_analysis"] = compact_position(
-            report[ply - 1]["after"] if ply else report[0]["before"]
-        )
-        lines = context["current_board_analysis"]["lines"]
+        result = report[ply - 1]["after"] if ply else report[0]["before"]
+        lines = result["lines"]
+        side = context["side_to_move"]
+        context["current_board_analysis"] = {
+            "terminal": result["terminal"],
+            "lines": [
+                {"pv_san": line["pv_san"][:5], "side_to_move_score": line[side]}
+                for line in lines
+            ],
+        }
         context["first_move_facts"] = next_move_facts(
             board, lines[0] if lines else None
         )
@@ -54,17 +62,17 @@ def messages_for(context, history, question):
     # Keep the latest complete exchanges and a bounded extract of older questions.
     older = [
         f"ply {turn['ply']}: {turn['question'][:110]}"
-        for turn in history[:-4]
+        for turn in history[:-3]
         if turn.get("answer")
     ]
     if older:
         messages.append(
             {
                 "role": "user",
-                "content": "Темы предыдущих вопросов: " + "; ".join(older[-10:]),
+                "content": "Темы предыдущих вопросов: " + "; ".join(older[-6:]),
             }
         )
-    for turn in history[-4:]:
+    for turn in history[-3:]:
         messages.extend(
             [
                 {
@@ -73,12 +81,12 @@ def messages_for(context, history, question):
                         {
                             "ply": turn["ply"],
                             "fen": turn["fen"],
-                            "question": turn["question"][:700],
+                            "question": turn["question"][:500],
                             "board_evidence": turn.get("board_evidence"),
                         }
                     ),
                 },
-                {"role": "assistant", "content": turn["answer"][:1000]},
+                {"role": "assistant", "content": turn["answer"][:650]},
             ]
         )
     messages.append(

@@ -75,14 +75,31 @@ function guarded(action: () => Promise<void>) {
     action().catch((e) => message(String(e.message)));
   };
 }
-const pieces: Record<string, string> = {
-  k: "♚",
-  q: "♛",
-  r: "♜",
-  b: "♝",
-  n: "♞",
-  p: "♟",
+const pieceNames: Record<string, string> = {
+  k: "король",
+  q: "ферзь",
+  r: "ладья",
+  b: "слон",
+  n: "конь",
+  p: "пешка",
 };
+function makePiece(letter: string) {
+  const ns = "http://www.w3.org/2000/svg";
+  const type = letter.toLowerCase(),
+    white = letter !== type;
+  const piece = document.createElementNS(ns, "svg");
+  piece.setAttribute("class", "piece");
+  piece.setAttribute("viewBox", "0 0 64 64");
+  piece.setAttribute("role", "img");
+  piece.setAttribute(
+    "aria-label",
+    pieceNames[type] + (white ? " белых" : " чёрных"),
+  );
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "/pieces.svg#" + (white ? "w" : "b") + type);
+  piece.append(use);
+  return piece;
+}
 function badge(move?: Move) {
   if (!move?.quality || !move.quality_label) return;
   const ns = "http://www.w3.org/2000/svg";
@@ -119,12 +136,7 @@ function draw(fen: string, last: string, arrow: string, move?: Move) {
       ((x + y) % 2 ? " dark" : "") +
       (last.match(/.{2}/g)?.includes(square) ? " last" : "");
     node.dataset.square = square;
-    if (p !== " ") {
-      const piece = document.createElement("span");
-      piece.textContent = pieces[p.toLowerCase()];
-      piece.className = p === p.toUpperCase() ? "whitePiece" : "";
-      node.append(piece);
-    }
+    if (p !== " ") node.append(makePiece(p));
     for (const [visible, value, cls] of [
       [i % 8 === 0, String(rank), "rank"],
       [i >= 56, files[x], "file"],
