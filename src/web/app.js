@@ -93,12 +93,22 @@ function navigate(n) {
         step = Math.max(0, Math.min(preview.length - 1, n));
     else
         ply = Math.max(0, Math.min(game.moves.length, n));
-    el("lesson").textContent = trainer
-        ? "Выберите ход и задайте вопрос."
-        : "Ожидает подключения учебного агента.";
+    clearCoach();
     render();
 }
 function render() {
+    refreshCoach();
+    el("overview").hidden = !rows.some((m) => m.before);
+    el("moveCount").textContent = rows.length ? rows.length + " полуходов" : "";
+    el("prompts")
+        .querySelectorAll("button")
+        .forEach((b) => (b.disabled = !game || !!preview.length || engineBusy));
+    el("topPlayer").textContent =
+        game?.metadata[flipped ? "white" : "black"] || "";
+    el("bottomPlayer").textContent =
+        game?.metadata[flipped ? "black" : "white"] || "";
+    el("topDisc").style.background = flipped ? "#efe4d2" : "#151419";
+    el("bottomDisc").style.background = flipped ? "#151419" : "#efe4d2";
     if (!game) {
         el("board").replaceChildren();
         el("history").replaceChildren();
@@ -158,6 +168,7 @@ function render() {
                         body: JSON.stringify({ fen, moves: v.pv_uci.slice(0, 64) }),
                     });
                     if (snapshot === revision && from === ply) {
+                        clearCoach();
                         preview = [fen, ...result.positions];
                         step = 1;
                         render();
@@ -168,9 +179,14 @@ function render() {
     selected?.classList.remove("current");
     const current = el("history").querySelector('[data-ply="' + ply + '"]');
     current?.classList.add("current");
-    current?.scrollIntoView({ block: "nearest" });
-    el("ask").disabled =
-        !trainer || !move?.before || !!preview.length;
+    if (current) {
+        const view = el("history"), dy = current.getBoundingClientRect().top - view.getBoundingClientRect().top;
+        if (dy < 0)
+            view.scrollTop += dy;
+        else if (dy + current.offsetHeight > view.clientHeight)
+            view.scrollTop += dy + current.offsetHeight - view.clientHeight;
+    }
+    el("ask").disabled = !!preview.length || engineBusy;
     el("question").disabled =
         el("ask").disabled;
 }
@@ -213,7 +229,7 @@ function renderHistory() {
             ctx.moveTo(0, 47);
             ctx.lineTo(500, 47);
             ctx.stroke();
-            ctx.strokeStyle = "#c9df99";
+            ctx.strokeStyle = "#e9b888";
             ctx.lineWidth = 2;
             ctx.beginPath();
             rows.forEach((m, i) => {
@@ -244,7 +260,13 @@ function renderHistory() {
                         ? Math.round(cp.reduce((a, b) => a + b, 0) / cp.length)
                         : "—");
             stats.append(p);
-            bad.forEach((m) => stats.append(btn(m.move_number + (c === "white" ? ". " : "… ") + m.san, () => {
+            const moments = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = "Показать ходы (" + bad.length + ")";
+            moments.append(summary);
+            if (bad.length)
+                stats.append(moments);
+            bad.forEach((m) => moments.append(btn(m.move_number + (c === "white" ? ". " : "… ") + m.san, () => {
                 preview = [];
                 navigate(m.ply);
             })));
@@ -258,6 +280,8 @@ async function refreshStatus(ticket) {
     const result = await request(url);
     if (ticket !== revision)
         return;
+    engineBusy = result.status === "running";
+    render();
     message(result.status === "running"
         ? "Stockfish · " + result.done + " / " + result.total
         : result.status === "complete"
@@ -279,6 +303,7 @@ async function openGame(id) {
     const next = await request("/api/games/" + id);
     if (ticket !== revision)
         return;
+    engineBusy = false;
     game = next;
     rows = game.moves;
     ply = 0;
@@ -300,6 +325,7 @@ async function library(id) {
     const games = await request("/api/games");
     const list = el("library");
     list.replaceChildren();
+    el("gameCount").textContent = String(games.length);
     for (const g of games) {
         const row = document.createElement("div");
         row.className = "libraryRow";
@@ -418,6 +444,7 @@ document.onkeydown = (e) => {
 };
 el("mode").onchange = guarded(async () => {
     if (game) {
+        engineBusy = false;
         const n = ply;
         rows = game.moves;
         preview = [];
@@ -435,26 +462,197 @@ el("analyze").onclick = guarded(async () => {
         await refreshStatus(ticket);
     }
 });
-el("ask").onclick = guarded(async () => {
+let coachTicket = 0;
+let engineBusy = false;
+let exerciseLine;
+let coachReply;
+function clearCoach() {
+    coachTicket++;
+    coachReply = undefined;
+    exerciseLine = undefined;
+    el("question").value = "";
+}
+function showCoach(state, text) {
+    el("coachState").textContent = state;
+    el("lesson").textContent = text;
+}
+function refreshCoach() {
+    document.body.classList.toggle("exercise", !!exerciseLine && !!game && !preview.length);
+    const move = rows[ply - 1];
+    el("coachMode").textContent = trainer ? "Учебный агент" : "Локальный разбор";
     if (!game)
+        return showCoach("На связи", "Я Рок. Добавь партию — посмотрим, где игра свернула.");
+    if (preview.length)
+        return showCoach("Разбирает вариант", "Листай линию стрелками. Вернёшься к партии — обсудим сыгранный ход.");
+    if (engineBusy)
+        return showCoach("Анализирует", "Stockfish считает варианты. Пока он занят, можно листать партию.");
+    if (coachReply)
+        return showCoach(coachReply.state, coachReply.text);
+    if (!move)
+        return showCoach("На связи", "Я Рок. Выбери ход в записи — посмотрим, что он дал и чем пришлось заплатить.");
+    if (!move.before)
+        return showCoach("На связи", "Вижу " +
+            move.san +
+            ". Запусти анализ, и сверим идею с ответом соперника.");
+    const issue = [
+        "Неточность",
+        "Ошибка",
+        "Зевок",
+        "Пропущенный мат",
+        "Допущен мат",
+    ].includes(move.classification || "");
+    showCoach(issue ? "Заметил ошибку" : "Даёт совет", decisionText(move));
+}
+function decisionText(move) {
+    const best = move.before?.lines[0]?.pv_san[0];
+    const compare = best && best !== move.san
+        ? " Вместо этого движок выбирает " + best + "."
+        : "";
+    if (move.after?.terminal === "CHECKMATE")
+        return move.san + " — мат. У соперника закончились ответы.";
+    if (move.classification === "Пропущенный мат")
+        return move.san + " выпускает форсированный мат." + compare;
+    if (move.classification === "Допущен мат")
+        return ("После " + move.san + " у соперника есть форсированный мат." + compare);
+    if (move.cpl !== null && move.cpl > 20)
+        return (move.san +
+            " — " +
+            move.classification?.toLowerCase() +
+            ". Цена хода по оценке движка — " +
+            (move.cpl / 100).toFixed(2).replace(".", ",") +
+            " пешки." +
+            compare);
+    if (best === move.san)
+        return (move.san +
+            " — первый выбор Stockfish. Теперь смотри за соперника: какой ответ проверит этот ход?");
+    return (move.san + " · " + (move.classification || "Ход партии") + "." + compare);
+}
+async function askCoach(prompt, question) {
+    if (!game || !question.trim())
         return;
-    const ticket = revision, from = ply;
-    const result = await request("/api/games/" + game.game_id + "/trainer/" + ply + "?mode=" + mode(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: el("question").value }),
-    });
-    if (ticket === revision && from === ply && result.lesson) {
-        el("lesson").textContent = [
-            result.lesson.explanation,
-            ...result.lesson.recommendations,
-            ...result.lesson.sources,
-            result.lesson.exercise?.question,
-        ]
-            .filter(Boolean)
-            .join(" · ");
+    const ticket = ++coachTicket;
+    const move = rows[ply - 1], pos = ply ? move?.after : rows[0]?.before;
+    const line = pos?.lines[0];
+    const reply = (state, text) => {
+        if (ticket !== coachTicket)
+            return;
+        coachReply = { state, text };
+        refreshCoach();
+    };
+    if (preview.length || engineBusy) {
+        refreshCoach();
+        return;
     }
+    if (trainer && move?.before) {
+        coachReply = {
+            state: "Думает",
+            text: "Сверяю твой вопрос с этой позицией…",
+        };
+        refreshCoach();
+        try {
+            const result = await request("/api/games/" + game.game_id + "/trainer/" + ply + "?mode=" + mode(), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ question }),
+            });
+            if (result.lesson) {
+                const lesson = result.lesson;
+                reply(lesson.exercise ? "Предлагает упражнение" : "Даёт совет", [
+                    lesson.explanation,
+                    ...lesson.recommendations,
+                    ...lesson.sources,
+                    lesson.exercise?.question,
+                ]
+                    .filter(Boolean)
+                    .join("\n"));
+            }
+            else
+                reply("На связи", "Учебный агент отключился. Открой партию заново для локального разбора.");
+        }
+        catch {
+            reply("Связь прервалась", "Ответ не дошёл. Вопрос остался в поле — попробуй ещё раз.");
+        }
+        return;
+    }
+    if (exerciseLine && prompt === "free") {
+        const input = question.trim().replace(/[+#]$/, "");
+        const correct = [
+            exerciseLine.pv_san[0].replace(/[+#]$/, ""),
+            exerciseLine.pv_uci[0],
+        ].includes(input);
+        if (correct) {
+            exerciseLine = undefined;
+            reply("Даёт совет", "Точно. Это первая линия Stockfish. Теперь посмотри, чем отвечает соперник.");
+        }
+        else
+            reply("Предлагает упражнение", "Ищу первый ход сохранённой линии. Попробуй ещё раз в SAN или UCI. Кнопка «Лучший вариант» откроет ответ.");
+        return;
+    }
+    exerciseLine = undefined;
+    if (prompt === "free" && /вместо|следовало|нужно было/i.test(question))
+        prompt = "decision";
+    if (prompt === "free") {
+        if (/упражнен|задач/i.test(question))
+            prompt = "exercise";
+        else if (/вместо|лучши|вариант|идея/i.test(question))
+            prompt = "line";
+        else if (/ошиб|зевок|оцени|объясни/i.test(question))
+            prompt = "decision";
+        else {
+            reply("На связи", "В локальном режиме я разберу ход, покажу линию или дам задачу. Выбери тему под ответом.");
+            return;
+        }
+    }
+    if (!pos) {
+        reply("Ждёт анализа", "Сначала нажми «Анализировать». Тогда у нас будут оценки и варианты для этой позиции.");
+        return;
+    }
+    if (prompt === "decision") {
+        reply("Разбор хода", move
+            ? decisionText(move)
+            : "Мы на старте. Выбери ход в записи — покажу его оценку.");
+        return;
+    }
+    if (!line?.pv_san.length) {
+        reply("Разбор позиции", pos.terminal
+            ? "Партия здесь закончилась. Вернись на ход назад и попробуй найти продолжение."
+            : "У движка нет линии для этой позиции.");
+        return;
+    }
+    if (prompt === "exercise") {
+        exerciseLine = line;
+        reply("Предлагает упражнение", "Твой ход. Как бы ты сыграл " +
+            ((ply ? move.fen_after : game.initial_fen).split(" ")[1] === "w"
+                ? "белыми"
+                : "чёрными") +
+            "? Введи первый ход линии в SAN или UCI.");
+    }
+    else
+        reply("Даёт совет", "Из позиции на доске начни с " +
+            line.pv_san[0] +
+            ". " +
+            (line.pv_san.length > 1
+                ? "Проверь продолжение: " + line.pv_san.slice(0, 6).join(" ") + "."
+                : "Это первый выбор движка."));
+}
+const questions = {
+    decision: "Как оценить сыгранный ход?",
+    line: "Какой лучший вариант из позиции на доске?",
+    exercise: "Дай упражнение по этой позиции.",
+};
+el("prompts")
+    .querySelectorAll("button")
+    .forEach((button) => {
+    button.onclick = () => {
+        const key = button.dataset.prompt;
+        el("question").value = "";
+        void askCoach(key, questions[key]);
+    };
 });
+el("askForm").onsubmit = (e) => {
+    e.preventDefault();
+    void askCoach("free", el("question").value);
+};
 guarded(async () => {
     trainer = (await request("/api/trainer")).connected;
     await library();

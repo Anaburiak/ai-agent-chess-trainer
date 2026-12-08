@@ -3,120 +3,175 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AI Chess Trainer · Студия анализа</title>
+    <meta name="theme-color" content="#141318" />
+    <title>AI Chess Trainer · Студия разбора</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
-      <span class="brand"><b>♞</b> AI Chess Trainer</span
-      ><span class="workspace">Студия анализа</span>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#edb780" />
+          <path
+            d="m8 26 6-13 8-5h6l-4 9-7 3-3 6zm9-11 6-2-2 3z"
+            fill="#262129"
+          /></svg
+        >AI Chess Trainer
+      </div>
+      <span class="crumb">Студия разбора</span
+      ><a class="headerCoach" href="#coach"
+        ><img src="/coach.svg" alt="" />Тренер Рок</a
+      >
     </header>
     <main>
       <aside>
-        <h2>Библиотека</h2>
-        <button class="primary" id="import">＋ Добавить PGN</button>
+        <div class="sectionHead">
+          <h2>Библиотека</h2>
+          <span id="gameCount" class="count"></span>
+        </div>
+        <button id="import" class="primary"><b>＋</b> Добавить PGN</button>
         <div id="library"></div>
+        <details id="overview" hidden open>
+          <summary>Обзор партии</summary>
+          <div id="stats"></div>
+          <button id="export" hidden>↓ Скачать отчёт JSON</button>
+        </details>
       </aside>
       <section class="studio">
         <div class="gameHead">
-          <div>
-            <small id="event"></small>
-            <h1 id="title">Выберите партию</h1>
-          </div>
-          <button
-            id="flip"
-            title="Перевернуть доску"
-            aria-label="Перевернуть доску"
-          >
-            ⇅
-          </button>
+          <small id="event"></small>
+          <h1 id="title">Выберите партию</h1>
         </div>
-        <div class="boardWrap">
-          <div class="meter" aria-label="Шкала оценки">
-            <i id="balance"></i>
+        <div class="tabletop">
+          <div class="player">
+            <i id="topDisc"></i><strong id="topPlayer"></strong
+            ><button
+              id="flip"
+              aria-label="Перевернуть доску"
+              title="Перевернуть доску"
+            >
+              ⇅
+            </button>
           </div>
-          <div class="boardFrame">
-            <div id="board" aria-label="Шахматная доска"></div>
-            <svg id="arrow" viewBox="0 0 8 8" aria-hidden="true">
-              <defs>
-                <marker
-                  id="tip"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="3"
-                  markerHeight="3"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#db850b" />
-                </marker>
-              </defs>
-              <line
-                marker-end="url(#tip)"
-                stroke="#db850b"
-                stroke-width=".13"
-                opacity=".85"
-              />
-            </svg>
+          <div class="boardWrap">
+            <div class="meter" aria-label="Шкала оценки">
+              <i id="balance"></i>
+            </div>
+            <div class="boardFrame">
+              <div id="board" aria-label="Шахматная доска"></div>
+              <svg id="arrow" viewBox="0 0 8 8" aria-hidden="true">
+                <defs>
+                  <marker
+                    id="tip"
+                    viewBox="0 0 10 10"
+                    refX="8"
+                    refY="5"
+                    markerWidth="3"
+                    markerHeight="3"
+                    orient="auto"
+                  >
+                    <path d="M0 0 10 5 0 10z" fill="#ce702f" />
+                  </marker>
+                </defs>
+                <line
+                  marker-end="url(#tip)"
+                  stroke="#ce702f"
+                  stroke-width=".13"
+                  opacity=".85"
+                />
+              </svg>
+            </div>
+          </div>
+          <div class="player">
+            <i id="bottomDisc"></i><strong id="bottomPlayer"></strong>
+            <nav aria-label="Навигация по партии">
+              <button id="first" title="Начало" aria-label="Начало">⇤</button
+              ><button id="prev" title="Назад" aria-label="Назад">‹</button
+              ><output id="counter"></output
+              ><button id="next" title="Вперёд" aria-label="Вперёд">›</button
+              ><button id="last" title="Конец" aria-label="Конец">⇥</button>
+            </nav>
           </div>
         </div>
-        <nav aria-label="Навигация по партии">
-          <button id="first" title="Начало">|◀</button
-          ><button id="prev" title="Назад">◀</button
-          ><output id="counter"></output
-          ><button id="next" title="Вперёд">▶</button
-          ><button id="last" title="Конец">▶|</button>
-        </nav>
         <div class="controls">
+          <div>
+            <strong>Stockfish</strong><small id="status" role="status"></small>
+          </div>
           <select id="mode" aria-label="Режим анализа">
             <option value="quick">Быстрый анализ</option>
             <option value="deep">Глубокий анализ</option></select
-          ><button class="primary" id="analyze">Запустить Stockfish</button>
+          ><button class="primary" id="analyze">Анализировать</button>
         </div>
-        <p id="status" role="status"></p>
         <small id="source"></small>
       </section>
       <section class="inspector">
-        <h2>Запись партии</h2>
-        <div id="history"></div>
-        <div class="panel">
-          <div class="kicker">АНАЛИЗ ПОЗИЦИИ</div>
-          <strong id="score">—</strong>
+        <article id="coach">
+          <div class="coachHero">
+            <div>
+              <small>ШАХМАТНЫЙ ТРЕНЕР</small>
+              <h2>Рок<span>.</span></h2>
+              <p>Ворон-тактик.<br />Видит на ход дальше.</p>
+            </div>
+            <img src="/coach.svg" alt="Рок в янтарном визоре" />
+          </div>
+          <div class="coachBody">
+            <div class="coachState">
+              <i></i><strong id="coachState">На связи</strong
+              ><small id="coachMode">Локальный разбор</small>
+            </div>
+            <p id="lesson" aria-live="polite"></p>
+            <div id="prompts">
+              <button data-prompt="decision">Оценить ход</button
+              ><button data-prompt="line">Лучший вариант</button
+              ><button data-prompt="exercise">Упражнение</button>
+            </div>
+            <form id="askForm">
+              <input
+                id="question"
+                maxlength="1000"
+                placeholder="Вопрос Року…"
+                aria-label="Вопрос тренеру"
+              /><button id="ask" aria-label="Спросить" title="Спросить">
+                ↑
+              </button>
+            </form>
+          </div>
+        </article>
+        <section class="panel">
+          <div class="sectionHead">
+            <h2>Запись партии</h2>
+            <small id="moveCount"></small>
+          </div>
+          <div class="notation">
+            <span>№</span><span>Белые</span><span>Чёрные</span>
+          </div>
+          <div id="history"></div>
+        </section>
+        <section class="panel">
+          <div class="sectionHead">
+            <h2>Оценка позиции</h2>
+            <strong id="score">—</strong>
+          </div>
           <p id="decision"></p>
           <p id="pv"></p>
           <div id="variants"></div>
           <button id="back" hidden>Вернуться к партии</button>
-        </div>
-        <div class="panel">
-          <div class="coach">
-            <img src="/coach.svg" alt="" width="44" height="44" />
-            <div><strong>Филин</strong><small>Шахматный тренер</small></div>
-          </div>
-          <p id="lesson">Ожидает подключения учебного агента.</p>
-          <input
-            id="question"
-            placeholder="Вопрос тренеру"
-            aria-label="Вопрос тренеру"
-            disabled
-          /><button id="ask" disabled>Спросить</button>
-        </div>
-        <div id="stats"></div>
-        <button id="export" hidden>Скачать отчёт JSON</button>
+        </section>
       </section>
     </main>
     <dialog id="dialog">
       <form method="dialog">
         <h2>Добавить партии</h2>
-        <button value="close" aria-label="Закрыть">×</button>
+        <button aria-label="Закрыть">×</button>
       </form>
-      <label for="pgn">Вставьте запись PGN</label
+      <label for="pgn">Запись PGN</label
       ><textarea
         id="pgn"
-        rows="8"
+        rows="7"
         placeholder="1. e4 e5 2. Nf3 Nc6 *"
       ></textarea
       ><label
-        >Или выберите файл <input type="file" id="file" accept=".pgn,.txt"
+        >Или загрузите файл<input id="file" type="file" accept=".pgn,.txt"
       /></label>
       <p id="importError" role="alert"></p>
       <button id="submit" class="primary">Импортировать</button>

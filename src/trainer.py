@@ -29,6 +29,11 @@ def evidence(game, rows, ply):
         raise ValueError("Выберите проанализированный ход")
     return {
         "schema_version": 1,
+        "presentation": {
+            "name": "Рок",
+            "voice": "Коротко назови решение, покажи вариант и предложи проверить ответ соперника. "
+            "Допустима лёгкая ирония о позиции. Уважай игрока. Опирайся на переданный анализ.",
+        },
         "game_id": game["game_id"],
         "metadata": game["metadata"],
         "initial_fen": game["initial_fen"],
