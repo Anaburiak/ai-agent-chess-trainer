@@ -1,4 +1,61 @@
 # ai-agent-chess-trainer
+
+## Локальная студия разбора партий
+
+Откройте PGN, пройдите партию по ходам и запустите Stockfish. Уже собранный веб-интерфейс обслуживается FastAPI. MCP доступен шахматному агенту отдельным процессом через stdio.
+
+### Установка
+
+Нужны Git и Python 3.11 или новее. Проверенное окружение — Windows, Python 3.13.15. На Windows для первоначального клонирования используйте `git -c core.longpaths=true clone <URL>`, если встретилось слишком длинное имя PGN.
+
+Из корня репозитория создайте окружение:
+
+```bash
+python -m venv .venv
+```
+
+В PowerShell активируйте его командой `.\.venv\Scripts\Activate.ps1`. В Linux/macOS используйте `source .venv/bin/activate`. Затем установите зависимости:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Скачайте и распакуйте движок для своей платформы с [официальной страницы Stockfish](https://stockfishchess.org/download/). Укажите путь к исполняемому файлу в STOCKFISH_PATH либо добавьте исполняемый файл с именем stockfish в PATH. Пример для PowerShell:
+
+```powershell
+$env:STOCKFISH_PATH = (Resolve-Path '.\tools\stockfish.exe').Path
+```
+
+В Linux/macOS используйте `export STOCKFISH_PATH=/path/to/stockfish` с фактическим путём. Для просмотра PGN достаточно Python-зависимостей. Настройки процесса перечислены в .env.example.
+
+### Запуск
+
+```bash
+python -m uvicorn src.api:app --host 127.0.0.1 --port 8765
+```
+
+Откройте [студию анализа](http://127.0.0.1:8765) или [схему API](http://127.0.0.1:8765/docs). Партии и результаты хранятся в data/local/chess.sqlite3. Переменная CHESS_DB позволяет выбрать другой файл. Остановить сервер можно сочетанием Ctrl+C.
+
+В библиотеке выберите демонстрационную игру Бирн — Фишер, запустите быстрый анализ и перейдите к 17…Be6. Справа появятся решение движка и варианты продолжения. Нажмите на вариант, пролистайте его стрелками и вернитесь к партии. Для своей игры выберите «Добавить PGN». Быстрый пример для вставки — `1. f3 e5 2. g4 Qh4# 0-1`. После анализа на последнем полуходе будет показан мат.
+
+Для MCP настройте клиент на запуск `python -m src.mcp_server` из корня проекта. Подробности подключения, перечень инструментов и контракт учебного агента приведены в [описании интерфейсов](docs/CONTRACTS.md).
+
+### Проверки и разработка интерфейса
+
+```bash
+python -m pytest -q
+python -m benchmarks.run
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend run lint
+```
+
+Для правок TypeScript нужен Node.js (проверен 24.19) и npm. Сборка обновляет src/web/app.js. Для браузерного теста дополнительно выполните `python -m pip install playwright` и `python -m playwright install chromium`. Для уже установленного Chromium или Edge можно задать CHESS_BROWSER с полным путём к исполняемому файлу. В отсутствие Playwright pytest пропускает браузерную проверку. Для полного интеграционного прогона установите Stockfish.
+
+[Результаты измерений](docs/EVALUATION.md) · [Изменения относительно baseline](docs/SASHA_CHANGES.md)
+
+## Исходные материалы проекта
+
 ### Project structure
 ```
 chess-ai-trainer/
@@ -26,7 +83,7 @@ chess-ai-trainer/
 │
 ├── tests/
 │   └── test_model.py
-│   
+│
 ├── main.py
 ├── requirements.txt
 └── README.md
