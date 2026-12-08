@@ -664,7 +664,7 @@ async function askCoach(prompt: Prompt, question: string) {
     refreshCoach();
     return;
   }
-  if (trainer && move?.before) {
+  if (trainer && move?.before && prompt !== "exercise" && !exerciseLine) {
     coachReply = {
       state: "Думает",
       text: "Сверяю твой вопрос с этой позицией…",

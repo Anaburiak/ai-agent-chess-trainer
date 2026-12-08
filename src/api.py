@@ -16,6 +16,7 @@ from src.analyzer.stockfish import profile
 from src.parser.pgn_parser import MAX_BYTES
 from src.service import Library, parse_board
 from src.trainer import Trainer, evidence
+from src.yandex_trainer import configured_trainer
 
 log = logging.getLogger(__name__)
 Mode = Literal["quick", "deep"]
@@ -211,4 +212,4 @@ def create_app(path=None, trainer: Trainer | None = None):
     return app
 
 
-app = create_app()
+app = create_app(trainer=configured_trainer())
