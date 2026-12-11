@@ -10,6 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from src.analyzer.move_effects import mentioned_moves, principal_reply
 from src.analyzer.threats import tactical_context
 from src.coach_tools import move_summary, next_move_facts
+from src.rag.search import source_links, teaching_excerpts
 from src.service import board_at
 from src.yandex_trainer import ENDPOINT
 
@@ -237,6 +238,12 @@ async def run_agent(provider, server, messages):
                     args = json.loads(entry["function"]["arguments"] or "{}")
                     result = await call_tool(server, name, args)
                     data = result.structured_content
+                    if name == "search_material" and isinstance(data, dict):
+                        materials = data.get("results", [])
+                        sources = source_links(materials)
+                        if sources:
+                            yield {"type": "sources", "items": sources}
+                        data = {"results": teaching_excerpts(materials)}
                     if isinstance(data, dict) and data.get("variants"):
                         yield {"type": "variants", "items": data["variants"]}
                         data = {

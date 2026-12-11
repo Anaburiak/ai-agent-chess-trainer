@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 from src.analyzer.stockfish import profile
 from src.chat_api import create_chat_router
 from src.parser.pgn_parser import MAX_BYTES
+from src.rag.lesson import RagTrainer
+from src.rag.search import KNOWLEDGE_DIR, WikibooksSearch
 from src.service import Library, parse_board
 from src.trainer import Trainer, evidence
 from src.yandex_trainer import configured_trainer
@@ -32,7 +34,14 @@ class Question(BaseModel):
     question: str = Field(default="", max_length=1000)
 
 
-def create_app(path=None, trainer: Trainer | None = None, material_search=None):
+def create_app(
+    path=None,
+    trainer: Trainer | None = None,
+    material_search=None,
+    *,
+    lesson_trainer: Trainer | None = None,
+):
+    coach_trainer = lesson_trainer if lesson_trainer is not None else trainer
     lock = threading.RLock()
     active = {}
 
@@ -193,12 +202,14 @@ def create_app(path=None, trainer: Trainer | None = None, material_search=None):
     @app.post("/api/games/{id}/trainer/{ply}")
     def coach(id: UUID, ply: int, body: Question, mode: Mode = "quick"):
         game = lib().get(id)
-        if trainer is None:
+        if coach_trainer is None:
             return {"connected": False}
         key = saved(id, mode)
         if not key:
             raise HTTPException(409, "Сначала выполните анализ")
-        lesson = trainer.explain(evidence(game, lib().cached(key), ply), body.question)
+        lesson = coach_trainer.explain(
+            evidence(game, lib().cached(key), ply), body.question
+        )
         return {
             "connected": True,
             "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
@@ -213,4 +224,14 @@ def create_app(path=None, trainer: Trainer | None = None, material_search=None):
     return app
 
 
-app = create_app(trainer=configured_trainer())
+def configured_app():
+    trainer = configured_trainer()
+    search = WikibooksSearch(KNOWLEDGE_DIR)
+    return create_app(
+        trainer=trainer,
+        material_search=search,
+        lesson_trainer=RagTrainer(search, KNOWLEDGE_DIR, classifier=trainer),
+    )
+
+
+app = configured_app()

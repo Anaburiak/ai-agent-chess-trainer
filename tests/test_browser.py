@@ -120,7 +120,7 @@ def test_browser_workflow(tmp_path):
                             and body["question"] == "Как оценить ход?\nПоясни."
                         )
                         turn = {
-                            "answer": "**Проверенный ответ**",
+                            "answer": "**Проверенный ответ** [Посторонняя ссылка](https://example.com)",
                             "question": body["question"],
                             "ply": 1,
                             "fen": body["fen"],
@@ -130,6 +130,12 @@ def test_browser_workflow(tmp_path):
                                 "color": "black",
                                 "san": "Qh4#",
                             },
+                            "sources": [
+                                {
+                                    "title": "Вилки и двойные удары",
+                                    "url": "https://en.wikibooks.org/wiki/Chess/Tactics#Forks_and_Double_Attacks",
+                                },
+                            ],
                         }
                         route.fulfill(
                             content_type="application/x-ndjson",
@@ -158,6 +164,10 @@ def test_browser_workflow(tmp_path):
                     page.keyboard.insert_text("Поясни.")
                     page.locator("#question").press("Enter")
                     page.wait_for_selector('#chatLog strong:text("Проверенный ответ")')
+                    assert page.locator("#chatLog a").count() == 1
+                    assert page.locator("#chatLog a").get_attribute("href") == (
+                        "https://en.wikibooks.org/wiki/Chess/Tactics#Forks_and_Double_Attacks"
+                    )
                     assert (
                         "Разбираем · 2… Qh4#"
                         in page.locator(".chatUser small").inner_text()

@@ -30,6 +30,12 @@ from src.chess_answers import (
     gain_color,
 )
 from src.coach_tools import game_tools
+from src.rag.search import (
+    asks_for_source,
+    source_links,
+    teaching_excerpts,
+    wants_material,
+)
 from src.service import board_at
 from src.yandex_trainer import CHESS_ONLY_REPLY
 
@@ -173,6 +179,7 @@ def create_chat_router(library, trainer, material_search):
             answer_fragments = []
             called_tools = []
             verified_variants = []
+            material_sources = {}
             try:
                 recent_questions = [turn["question"][:180] for turn in previous[-2:]]
                 allowed, topic_usage = await asyncio.to_thread(
@@ -259,12 +266,30 @@ def create_chat_router(library, trainer, material_search):
                     report if not body.variation else None,
                 )
                 context["mainline_fen"] = mainline_fen
+                if material_search is not None and wants_material(body.question):
+                    materials = await asyncio.to_thread(
+                        material_search.search, body.question, 3
+                    )
+                    sources = source_links(materials)
+                    if not sources and asks_for_source(body.question):
+                        yield exact_reply(
+                            "В учебной базе Рока нет подходящего источника по этой теме.",
+                            topic_usage,
+                            [],
+                        )
+                        return
+                    context["teaching_material"] = teaching_excerpts(materials)
+                    material_sources.update(
+                        (source["url"], source) for source in sources
+                    )
                 if not show_line:
                     context.update(
                         move_evidence_for_chat(
                             game, board, body.ply, report, body.question
                         )
                     )
+                    if "teaching_material" in context:
+                        context.pop("move_into_current_board", None)
                     if not context.get("named_played_moves") and previous:
                         for prior_turn in reversed(previous[-3:]):
                             if prior_anchor := prior_turn.get("tactical_anchor"):
@@ -294,6 +319,9 @@ def create_chat_router(library, trainer, material_search):
                                         and len(verified_variants) < 4
                                     ):
                                         verified_variants.append(variant)
+                            case "sources":
+                                for source in event["items"]:
+                                    material_sources[source["url"]] = source
                             case "complete":
                                 for counter, count in topic_usage.items():
                                     event["usage"][counter] += count
@@ -306,6 +334,10 @@ def create_chat_router(library, trainer, material_search):
                                     verified_variants,
                                     event["usage"],
                                 )
+                                if material_sources:
+                                    turn["sources"] = list(material_sources.values())[
+                                        :3
+                                    ]
                                 remember(turn)
                                 event["turn"] = turn
                         yield payload(event) + "\n"

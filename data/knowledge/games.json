@@ -1,0 +1,11 @@
+[
+  {
+    "topic": "caro_kann",
+    "white": "Михаил Таль",
+    "black": "Михаил Ботвинник",
+    "event": "Матч на первенство мира, Москва 1960, партия № 5",
+    "moves": "1.e4 c6 2.d4 d5",
+    "eco": "B18",
+    "file": "data/raw_games/lichess_study_botvinnik-v-tal-1960-world-championship-match_by_rowrulz_2021.11.29.pgn"
+  }
+]

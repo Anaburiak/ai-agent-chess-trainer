@@ -12,6 +12,7 @@ secrets/
 # Local games, analysis and databases
 /data/processed_games/
 /data/local/
+/data/knowledge/wikibooks_*.json
 *.sqlite
 *.sqlite3
 *.db

@@ -17,6 +17,106 @@ def sse(*packets):
     )
 
 
+@pytest.mark.parametrize(
+    ("question", "expected_topic", "use_tool"),
+    [
+        ("Что такое вилка?", "fork", False),
+        ("Дай источник по защите Каро-Канн.", "caro_kann", False),
+        ("Что такое сицилианская защита?", None, False),
+        ("Дай источник по сицилианской защите.", None, False),
+        ("Это вилка на доске?", "fork", True),
+    ],
+)
+def test_chat_uses_local_material_and_returns_verified_sources(
+    tmp_path, monkeypatch, question, expected_topic, use_tool
+):
+    from src.rag.search import KNOWLEDGE_DIR, WikibooksSearch
+
+    requests = []
+    real_client = httpx.AsyncClient
+
+    def upstream(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert body["model"] == "gpt://folder/qwen3.6-35b-a3b"
+        assert any(
+            tool["function"]["name"] == "search_material" for tool in body["tools"]
+        )
+        message = body["messages"][-1]
+        if use_tool and message["role"] != "tool":
+            call = {
+                "index": 0,
+                "id": "material",
+                "function": {
+                    "name": "search_material",
+                    "arguments": '{"query":"Вилка"}',
+                },
+            }
+            return httpx.Response(
+                200,
+                text=sse(
+                    {
+                        "choices": [
+                            {
+                                "delta": {"tool_calls": [call]},
+                                "finish_reason": "tool_calls",
+                            }
+                        ]
+                    }
+                ),
+            )
+        content = json.loads(message["content"])
+        materials = (
+            content["results"] if use_tool else content["position"]["teaching_material"]
+        )
+        if expected_topic:
+            assert materials[0]["topic"] == expected_topic
+            assert "url" not in materials[0]
+        else:
+            assert materials == []
+        return httpx.Response(
+            200,
+            text=sse(
+                {
+                    "choices": [
+                        {
+                            "delta": {"content": "Шахматный ответ."},
+                            "finish_reason": "stop",
+                        }
+                    ]
+                }
+            ),
+        )
+
+    monkeypatch.setattr(
+        "src.chat_agent.httpx.AsyncClient",
+        lambda **kw: real_client(**kw, transport=httpx.MockTransport(upstream)),
+    )
+    monkeypatch.setattr(YandexTrainer, "classify_topic", lambda *args: (True, {}))
+    search = WikibooksSearch(KNOWLEDGE_DIR)
+    provider = YandexTrainer("fixture", "folder", "qwen3.6-35b-a3b")
+    with TestClient(
+        create_app(tmp_path / "chat.db", trainer=provider, material_search=search)
+    ) as client:
+        game = client.get("/api/games").json()[0]["game_id"]
+        url = f"/api/games/{game}/chat"
+        response = client.post(url, json={"ply": 0, "question": question})
+        turn = json.loads(response.text.splitlines()[-1])["turn"]
+        if question == "Дай источник по сицилианской защите.":
+            assert requests == []
+            assert "нет подходящего источника" in turn["answer"]
+        else:
+            assert len(requests) == (2 if use_tool else 1)
+        assert ("search_material" in turn["tools"]) == use_tool
+        if expected_topic:
+            assert turn["sources"][0]["url"].startswith(
+                "https://en.wikibooks.org/wiki/"
+            )
+        else:
+            assert "sources" not in turn
+        assert client.get(url).json()["messages"] == [turn]
+
+
 def test_tool_calls_context_and_separate_dialogs(tmp_path, monkeypatch):
     queries = []
     real_client = httpx.AsyncClient

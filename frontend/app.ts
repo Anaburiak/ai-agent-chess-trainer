@@ -606,6 +606,7 @@ type Turn = {
     san: string;
   };
   variants?: ChatVariant[];
+  sources?: { title: string; url: string }[];
   question: string;
   answer: string;
   ply: number;
@@ -629,6 +630,8 @@ type ChatEvent = {
 declare const markdownit: typeof import("markdown-it");
 const markdown = markdownit({ html: false, linkify: false });
 markdown.disable("image");
+markdown.renderer.rules.link_open = () => "";
+markdown.renderer.rules.link_close = () => "";
 let chatGameId: string | undefined;
 let chatHistory: Turn[] = [];
 let streamingTurn: Turn | undefined;
@@ -681,6 +684,21 @@ function renderChat() {
       proof.className = "chat-verified-threat";
       proof.textContent = turn.verified_threat_chain;
       text.append(proof);
+    }
+    if (turn.sources?.length) {
+      const sources = document.createElement("ul");
+      sources.className = "chatSources";
+      for (const source of turn.sources) {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = source.title;
+        item.append(link);
+        sources.append(item);
+      }
+      text.append(sources);
     }
     for (const variant of turn.variants || []) {
       const button = createButton(

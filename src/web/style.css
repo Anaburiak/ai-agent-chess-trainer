@@ -794,6 +794,10 @@ button[hidden],
 .chatReply a {
   color: var(--gold);
 }
+.chatSources {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
 .chatActions {
   display: flex;
   flex-wrap: wrap;
