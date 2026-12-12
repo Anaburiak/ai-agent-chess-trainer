@@ -8,12 +8,14 @@ from uuid import UUID
 
 import chess
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.analyzer.review import key_moments
 from src.analyzer.stockfish import profile
 from src.chat_api import create_chat_router
+from src.parser.pgn_export import annotated_pgn
 from src.parser.pgn_parser import MAX_BYTES
 from src.rag.lesson import RagTrainer
 from src.rag.search import KNOWLEDGE_DIR, WikibooksSearch
@@ -184,10 +186,21 @@ def create_app(
             ):
                 return active.copy()
             key = saved(id, mode)
-        return (
-            {"status": "complete", "moves": lib().analyzed(id, mode)}
-            if key
-            else {"status": "idle"}
+        if not key:
+            return {"status": "idle"}
+        rows = lib().analyzed(id, mode)
+        return {"status": "complete", "moves": rows, "key_moments": key_moments(rows)}
+
+    @app.get("/api/games/{id}/export.pgn")
+    def export_pgn(id: UUID, mode: Mode = "quick"):
+        game = lib().get(id)
+        rows = lib().analyzed(id, mode)
+        if rows is None:
+            raise HTTPException(409, "Сначала выполните анализ в выбранном режиме")
+        return Response(
+            annotated_pgn(game, rows),
+            media_type="application/x-chess-pgn; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="chess-{id}.pgn"'},
         )
 
     @app.get("/api/games/{id}/moves/{ply}")

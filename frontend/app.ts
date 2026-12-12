@@ -1,4 +1,4 @@
-import { renderReview } from "./review.js";
+import { type KeyMoments, renderReview } from "./review.js";
 
 // API responses
 
@@ -41,6 +41,7 @@ type AnalysisStatus = {
   total?: number;
   error?: string;
   moves?: Move[];
+  key_moments?: KeyMoments;
 };
 // DOM and HTTP helpers
 
@@ -58,6 +59,7 @@ const selectedAnalysisMode = () => elementById<HTMLSelectElement>("mode").value;
 
 let game: Game | null = null;
 let displayedMoves: Move[] = [];
+let keyMoments: KeyMoments = {};
 let selectedPly = 0;
 let flipped = false;
 let gameRevision = 0;
@@ -222,6 +224,7 @@ function renderGame() {
     elementById("arrow").querySelector("line")!.style.display = "none";
     elementById("back").hidden = true;
     elementById("export").hidden = true;
+    elementById("exportPgn").hidden = true;
     elementById<HTMLButtonElement>("ask").disabled = true;
     elementById<HTMLInputElement>("question").disabled = true;
     elementById("balance").style.height = "50%";
@@ -353,11 +356,14 @@ function renderHistory() {
     turn!.append(moveButton);
   }
 
-  elementById("export").hidden = !displayedMoves.some((move) => move.before);
+  const analysisReady = displayedMoves.some((move) => move.before);
+  elementById("export").hidden = !analysisReady;
+  elementById("exportPgn").hidden = !analysisReady;
   selectReviewPly = renderReview(
     elementById("stats"),
     displayedMoves,
     game?.metadata,
+    keyMoments,
     (ply) => {
       previewPositions = [];
       navigate(ply);
@@ -384,6 +390,7 @@ async function refreshAnalysis(ticket: number) {
   );
   if (result.moves) {
     displayedMoves = result.moves;
+    keyMoments = result.key_moments ?? {};
     renderHistory();
     renderGame();
   }
@@ -401,6 +408,7 @@ async function openGame(id: string) {
   game = next;
   void openChat(id);
   displayedMoves = game.moves;
+  keyMoments = {};
   selectedPly = 0;
   previewPositions = [];
   showAnalysisStatus("");
@@ -472,9 +480,18 @@ async function loadGameLibrary(id?: string) {
     renderGame();
   }
 }
+function downloadReport(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 elementById("export").onclick = () => {
   if (!game) return;
-  const url = URL.createObjectURL(
+  downloadReport(
     new Blob(
       [
         JSON.stringify(
@@ -485,13 +502,20 @@ elementById("export").onclick = () => {
       ],
       { type: "application/json" },
     ),
+    "chess-" + game.game_id + ".json",
   );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "chess-" + game.game_id + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
+elementById("exportPgn").onclick = reportAsyncErrors(async () => {
+  if (!game) return;
+  const { game_id } = game;
+  const mode = selectedAnalysisMode();
+  const response = await fetch(`/api/games/${game_id}/export.pgn?mode=${mode}`);
+  if (!response.ok) {
+    const error = await response.json();
+    throw Error(error.detail || "Не удалось скачать PGN");
+  }
+  downloadReport(await response.blob(), `chess-${game_id}.pgn`);
+});
 // PGN import and board controls
 
 const dialog = elementById<HTMLDialogElement>("dialog");
@@ -570,6 +594,7 @@ elementById("mode").onchange = reportAsyncErrors(async () => {
     engineBusy = false;
     const n = selectedPly;
     displayedMoves = game.moves;
+    keyMoments = {};
     previewPositions = [];
     renderHistory();
     navigate(n);

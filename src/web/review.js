@@ -92,54 +92,6 @@ function comparison(moves, names) {
     }
     return table;
 }
-function criticalMoments(moves) {
-    const labels = new Map();
-    const add = (move, label) => {
-        if (move)
-            labels.set(move.ply, [...(labels.get(move.ply) || []), label]);
-    };
-    const rankedLoss = [...moves].sort((a, b) => Number(b.cpl === null) - Number(a.cpl === null) ||
-        (b.cpl ?? 0) - (a.cpl ?? 0));
-    for (const [color, label] of [
-        ["white", "Главный зевок белых"],
-        ["black", "Главный зевок чёрных"],
-    ]) {
-        add(rankedLoss.find((move) => move.color === color && move.quality === "blunder"), label);
-    }
-    let largestSwing = 0;
-    let swingMove;
-    let lastAdvantage;
-    let reversal;
-    for (const move of moves) {
-        const before = move.before?.lines[0]?.white.cp;
-        const after = move.after?.lines[0]?.white.cp;
-        if (before == null || after == null)
-            continue;
-        const delta = Math.abs(after - before);
-        if (delta > largestSwing) {
-            largestSwing = delta;
-            swingMove = move;
-        }
-        const currentAdvantage = after >= 150 ? "white" : after <= -150 ? "black" : undefined;
-        if (currentAdvantage && lastAdvantage && currentAdvantage !== lastAdvantage)
-            reversal = move;
-        if (currentAdvantage)
-            lastAdvantage = currentAdvantage;
-    }
-    add(swingMove, "Наибольший сдвиг оценки · " + largestSwing + " cp");
-    add(reversal, "Смена преимущества");
-    for (const move of rankedLoss
-        .filter((item) => item.quality === "miss")
-        .slice(0, 3)) {
-        add(move, "Упущенная возможность");
-    }
-    for (const move of moves
-        .filter((item) => item.quality === "brilliant" || item.quality === "great")
-        .slice(0, 3)) {
-        add(move, move.quality === "brilliant" ? "Блестящее решение" : "Отличное решение");
-    }
-    return labels;
-}
 function renderChart(points, moments, lastPly, jump) {
     const frame = element("div", "", "review-chart-frame");
     frame.append(element("h3", "Оценка позиции"));
@@ -231,7 +183,8 @@ function renderChart(points, moments, lastPly, jump) {
             .join(" "),
     }));
     for (const point of points) {
-        if (!moments.has(point.ply))
+        const labels = moments[point.ply];
+        if (!labels)
             continue;
         const dot = svg("circle", {
             cx: plyToX(point.ply),
@@ -241,7 +194,7 @@ function renderChart(points, moments, lastPly, jump) {
         });
         const title = svg("title");
         title.textContent =
-            point.label + " · " + moments.get(point.ply)?.join(" · ");
+            point.label + " · " + labels.join(" · ");
         dot.append(title);
         chart.append(dot);
     }
@@ -282,7 +235,7 @@ function renderChart(points, moments, lastPly, jump) {
     slider.addEventListener("input", () => jump(points[Number(slider.value)].ply));
     return { frame, select };
 }
-export function renderReview(host, moves, names, jump) {
+export function renderReview(host, moves, names, moments, jump) {
     host.replaceChildren();
     if (!names)
         return undefined;
@@ -291,7 +244,6 @@ export function renderReview(host, moves, names, jump) {
         host.append(element("p", "Запусти анализ Stockfish, чтобы увидеть оценки, качество ходов и ключевые моменты.", "review-empty"));
         return undefined;
     }
-    const moments = criticalMoments(analyzed);
     const points = [];
     const start = moves[0]?.before?.lines[0]?.white;
     if (start)
@@ -310,10 +262,10 @@ export function renderReview(host, moves, names, jump) {
         overview.append(chart.frame);
     const keyMoves = element("div", "", "review-key-moves");
     keyMoves.append(element("h3", "Ключевые моменты"));
-    if (!moments.size)
+    if (!Object.keys(moments).length)
         keyMoves.append(element("p", "В доступном анализе ключевых моментов нет."));
     for (const move of analyzed) {
-        const tags = moments.get(move.ply);
+        const tags = moments[move.ply];
         if (!tags)
             continue;
         const button = element("button", "", "review-moment");

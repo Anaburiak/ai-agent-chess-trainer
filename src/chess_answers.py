@@ -6,7 +6,13 @@ from dataclasses import dataclass
 
 import chess
 
-from src.analyzer.move_effects import NOTATION, matching_moves, normalized_move
+from src.analyzer.move_effects import (
+    NOTATION,
+    NUMBERED_TURN,
+    matching_moves,
+    mentioned_moves,
+    normalized_move,
+)
 from src.analyzer.stockfish import profile
 from src.coach_tools import continuation_variant
 from src.service import board_at
@@ -34,6 +40,10 @@ ALTERNATIVE = re.compile(
 )
 CURRENT_POSITION = re.compile(
     r"\b(?:сейчас|текущ\w+ (?:позици\w+|доск\w+))\b", re.IGNORECASE
+)
+PLAYED_MOVE_IMPROVEMENT = re.compile(
+    r"\b(?:сыграть лучше|лучше (?:было )?сыграть|какой ход (?:был бы |был )?лучше)\b",
+    re.IGNORECASE,
 )
 INSTEAD_OF = re.compile(r"\bвместо\s+", re.IGNORECASE)
 PIECES = {
@@ -146,6 +156,61 @@ def blocked_move_answer(question, board):
         f"Нет. Путь перекрывает {PIECES[occupying_piece.piece_type]} {color} "
         f"на **{chess.square_name(blocker)}**."
     )
+
+
+def improvement_move(question, moves, ply):
+    """Resolve a request for a better choice at a recorded move."""
+    if (
+        not PLAYED_MOVE_IMPROVEMENT.search(question)
+        or CURRENT_POSITION.search(question)
+        or re.search(r"\b(?:упражн|задач)\w*", question, re.IGNORECASE)
+    ):
+        return None
+    named = mentioned_moves(question, moves, ply)
+    if named:
+        return named[0] if len(named) == 1 else None
+    if not ply or NOTATION.search(question) or NUMBERED_TURN.search(question):
+        return None
+    selected = moves[ply - 1]
+    colors = mentioned_colors(question.casefold().replace("ё", "е"))
+    return selected if not colors or selected["color"] in colors else None
+
+
+def improvement_answer(game, row):
+    ply = row["ply"] - 1
+    origin = board_at(game, ply)
+    best = row["before"]["lines"][0]
+    best_san = best["pv_san"][0]
+    separator = ". " if origin.turn else "…"
+    number = f"{origin.fullmove_number}{separator}"
+    if best["pv_uci"][0] == row["uci"]:
+        return f"Stockfish тоже выбирает **{number}{best_san}**.", []
+
+    answer = (
+        f"Вместо **{number}{row['san']}** Stockfish предлагает **{number}{best_san}**."
+    )
+    alternative = origin.parse_uci(best["pv_uci"][0])
+    captured = origin.piece_type_at(alternative.to_square)
+    if origin.is_en_passant(alternative):
+        answer += " Это взятие на проходе."
+    elif origin.is_capture(alternative) and captured:
+        square = chess.square_name(alternative.to_square)
+        answer += f" Этот ход берёт {CAPTURED_PIECES[captured]} на {square}."
+
+    after = row["after"]["lines"][0]
+    reply = " ".join(after["pv_san"][:5])
+    opponent = "black" if origin.turn else "white"
+    if reply and after[opponent]["mate_winning"]:
+        side = "белые" if opponent == "white" else "чёрные"
+        distance = abs(after[opponent]["mate"])
+        answer += (
+            f" После сыгранного хода {side} форсируют мат в {distance} — **{reply}**."
+        )
+    elif reply:
+        answer += f" После сыгранного хода линия Stockfish — **{reply}**."
+
+    variant = continuation_variant(ply, origin, [], [], row["before"])
+    return answer, [variant]
 
 
 def candidate_start(question, game, board, ply, *, has_preview, show_line):

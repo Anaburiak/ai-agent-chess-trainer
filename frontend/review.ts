@@ -16,6 +16,7 @@ type ReviewMove = {
 };
 type Names = { white: string; black: string };
 type Point = { ply: number; label: string; score: Score };
+export type KeyMoments = Record<number, string[]>;
 
 const categories = [
   ["brilliant", "Блестящий"],
@@ -147,67 +148,9 @@ function comparison(moves: ReviewMove[], names: Names) {
   return table;
 }
 
-function criticalMoments(moves: ReviewMove[]) {
-  const labels = new Map<number, string[]>();
-  const add = (move: ReviewMove | undefined, label: string) => {
-    if (move) labels.set(move.ply, [...(labels.get(move.ply) || []), label]);
-  };
-  const rankedLoss = [...moves].sort(
-    (a, b) =>
-      Number(b.cpl === null) - Number(a.cpl === null) ||
-      (b.cpl ?? 0) - (a.cpl ?? 0),
-  );
-  for (const [color, label] of [
-    ["white", "Главный зевок белых"],
-    ["black", "Главный зевок чёрных"],
-  ]) {
-    add(
-      rankedLoss.find(
-        (move) => move.color === color && move.quality === "blunder",
-      ),
-      label,
-    );
-  }
-  let largestSwing = 0;
-  let swingMove: ReviewMove | undefined;
-  let lastAdvantage: string | undefined;
-  let reversal: ReviewMove | undefined;
-  for (const move of moves) {
-    const before = move.before?.lines[0]?.white.cp;
-    const after = move.after?.lines[0]?.white.cp;
-    if (before == null || after == null) continue;
-    const delta = Math.abs(after - before);
-    if (delta > largestSwing) {
-      largestSwing = delta;
-      swingMove = move;
-    }
-    const currentAdvantage =
-      after >= 150 ? "white" : after <= -150 ? "black" : undefined;
-    if (currentAdvantage && lastAdvantage && currentAdvantage !== lastAdvantage)
-      reversal = move;
-    if (currentAdvantage) lastAdvantage = currentAdvantage;
-  }
-  add(swingMove, "Наибольший сдвиг оценки · " + largestSwing + " cp");
-  add(reversal, "Смена преимущества");
-  for (const move of rankedLoss
-    .filter((item) => item.quality === "miss")
-    .slice(0, 3)) {
-    add(move, "Упущенная возможность");
-  }
-  for (const move of moves
-    .filter((item) => item.quality === "brilliant" || item.quality === "great")
-    .slice(0, 3)) {
-    add(
-      move,
-      move.quality === "brilliant" ? "Блестящее решение" : "Отличное решение",
-    );
-  }
-  return labels;
-}
-
 function renderChart(
   points: Point[],
-  moments: Map<number, string[]>,
+  moments: KeyMoments,
   lastPly: number,
   jump: (ply: number) => void,
 ) {
@@ -313,7 +256,8 @@ function renderChart(
     }),
   );
   for (const point of points) {
-    if (!moments.has(point.ply)) continue;
+    const labels = moments[point.ply];
+    if (!labels) continue;
     const dot = svg("circle", {
       cx: plyToX(point.ply),
       cy: scoreToY(point.score),
@@ -322,7 +266,7 @@ function renderChart(
     });
     const title = svg("title");
     title.textContent =
-      point.label + " · " + moments.get(point.ply)?.join(" · ");
+      point.label + " · " + labels.join(" · ");
     dot.append(title);
     chart.append(dot);
   }
@@ -383,6 +327,7 @@ export function renderReview(
   host: HTMLElement,
   moves: ReviewMove[],
   names: Names | undefined,
+  moments: KeyMoments,
   jump: (ply: number) => void,
 ) {
   host.replaceChildren();
@@ -398,7 +343,6 @@ export function renderReview(
     );
     return undefined;
   }
-  const moments = criticalMoments(analyzed);
   const points: Point[] = [];
   const start = moves[0]?.before?.lines[0]?.white;
   if (start) points.push({ ply: 0, label: "Начало партии", score: start });
@@ -414,10 +358,10 @@ export function renderReview(
   if (chart) overview.append(chart.frame);
   const keyMoves = element("div", "", "review-key-moves");
   keyMoves.append(element("h3", "Ключевые моменты"));
-  if (!moments.size)
+  if (!Object.keys(moments).length)
     keyMoves.append(element("p", "В доступном анализе ключевых моментов нет."));
   for (const move of analyzed) {
-    const tags = moments.get(move.ply);
+    const tags = moments[move.ply];
     if (!tags) continue;
     const button = element("button", "", "review-moment");
     button.dataset.reviewPly = String(move.ply);

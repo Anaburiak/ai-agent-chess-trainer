@@ -117,6 +117,58 @@ def test_chat_uses_local_material_and_returns_verified_sources(
         assert client.get(url).json()["messages"] == [turn]
 
 
+def test_rok_compares_the_played_move_with_stockfish_before_the_move(
+    tmp_path, monkeypatch
+):
+    pgn = "1. e4 e5 2. Nf3 Nc6 3. Bc4 d6 4. Nc3 Bg4 5. h3 Bh5 6. Nxe5 Bxd1 7. Bxf7+ Ke7 8. Nd5# 1-0"
+
+    def forbid_generation(*args, **kwargs):
+        pytest.fail("The verified lines should provide the comparison")
+
+    def saved_analysis(self, game_id, mode):
+        rows = self.get(game_id)["moves"]
+        row = rows[11]
+        row["before"] = {
+            "lines": [{"pv_uci": ["c6e5", "d1h5"], "pv_san": ["Nxe5", "Qxh5"]}]
+        }
+        row["after"] = {
+            "lines": [
+                {
+                    "white": {"mate_winning": True, "mate": 2},
+                    "pv_san": ["Bxf7+", "Ke7", "Nd5#"],
+                }
+            ]
+        }
+        return rows
+
+    monkeypatch.setattr(YandexTrainer, "classify_topic", lambda *args: (True, {}))
+    monkeypatch.setattr("src.service.Library.analyzed", saved_analysis)
+    monkeypatch.setattr("src.chat_api.run_agent", forbid_generation)
+    provider = YandexTrainer("fixture", "folder", "qwen3.6-35b-a3b")
+    with TestClient(create_app(tmp_path / "compare.db", trainer=provider)) as client:
+        game_id = client.post(
+            "/api/games",
+            content=pgn,
+            headers={"Content-Type": "application/x-chess-pgn"},
+        ).json()["ids"][0]
+        response = client.post(
+            f"/api/games/{game_id}/chat",
+            json={
+                "ply": 12,
+                "question": "Что чёрные могли сыграть лучше на 6-м ходу? Почему Bxd1 было ошибкой?",
+            },
+        )
+        turn = json.loads(response.text)["turn"]
+        assert "6…Nxe5" in turn["answer"] and "берёт коня на e5" in turn["answer"]
+        assert (
+            "белые форсируют мат в 2" in turn["answer"]
+            and "Bxf7+ Ke7 Nd5#" in turn["answer"]
+        )
+        assert turn["discussed_move"]["ply"] == 12
+        assert turn["variants"][0]["ply"] == 11
+        assert turn["variants"][0]["uci"][0] == "c6e5"
+
+
 def test_tool_calls_context_and_separate_dialogs(tmp_path, monkeypatch):
     queries = []
     real_client = httpx.AsyncClient

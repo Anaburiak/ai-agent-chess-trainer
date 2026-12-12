@@ -1,9 +1,11 @@
 import asyncio
+import io
 import os
 import sys
 import time
 
 import chess
+import chess.pgn
 import pytest
 from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
@@ -11,6 +13,7 @@ from mcp.client.stdio import stdio_client
 
 from src.analyzer.stockfish import engine_binary, profile
 from src.api import create_app
+from src.parser.pgn_parser import parse_pgn
 from src.service import Library
 from src.trainer import Exercise, Lesson
 
@@ -88,6 +91,64 @@ def test_job_and_trainer(tmp_path, monkeypatch):
         monkeypatch.setenv("STOCKFISH_PATH", "missing-engine-xyz")
         assert client.get(url).json() == result
         assert client.post(url + "?mode=deep").status_code == 503
+
+
+def test_annotated_pgn_exports_the_same_key_moves_as_the_review(tmp_path):
+    require_engine()
+    initial_fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    pgn = rf'''
+[Event "Экспорт"]
+[White "Иван \"Тренер\""]
+[Black "Анна"]
+[Result "1-0"]
+[SetUp "1"]
+[FEN "{initial_fen}"]
+
+1... e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0
+'''
+    with TestClient(create_app(tmp_path / "export.db")) as client:
+        imported = client.post(
+            "/api/games",
+            content=pgn,
+            headers={"Content-Type": "application/x-chess-pgn"},
+        ).json()
+        assert not imported["errors"]
+        game_id = imported["ids"][0]
+        base = f"/api/games/{game_id}"
+        assert client.get(f"{base}/export.pgn").status_code == 409
+        client.post(f"{base}/analysis").raise_for_status()
+        for _ in range(150):
+            report = client.get(f"{base}/analysis").json()
+            if report["status"] != "running":
+                break
+            time.sleep(0.05)
+        assert report["status"] == "complete", report
+        assert client.get(f"{base}/export.pgn?mode=deep").status_code == 409
+        export = client.get(f"{base}/export.pgn").raise_for_status()
+        assert export.headers["content-disposition"].endswith(f'{game_id}.pgn"')
+        assert (
+            export.headers["content-type"] == "application/x-chess-pgn; charset=utf-8"
+        )
+        game = chess.pgn.read_game(io.StringIO(export.text))
+        assert not game.errors
+        assert game.board().fen() == initial_fen and game.headers["Result"] == "1-0"
+        assert [move.uci() for move in game.mainline_moves()] == [
+            row["uci"] for row in report["moves"]
+        ]
+        comments = {
+            str(ply): node.comment
+            for ply, node in enumerate(game.mainline(), 1)
+            if node.comment
+        }
+        assert comments.keys() == report["key_moments"].keys()
+        assert all("Stockfish" in comment for comment in comments.values())
+        blunder = next(
+            str(row["ply"]) for row in report["moves"] if row["san"] == "Nf6"
+        )
+        assert "Лучше было сыграть" in comments[blunder]
+        round_trip = parse_pgn(export.text)
+        assert not round_trip["errors"]
+        assert round_trip["games"][0]["metadata"]["white"] == 'Иван "Тренер"'
 
 
 def test_cache(tmp_path, monkeypatch):

@@ -8,6 +8,7 @@ import sys
 import time
 from urllib.request import urlopen
 
+import chess.pgn
 import pytest
 
 from src.analyzer.stockfish import engine_binary
@@ -102,6 +103,23 @@ def test_browser_workflow(tmp_path):
                     with page.expect_download() as downloading:
                         page.locator("#export").click()
                     assert downloading.value.suggested_filename.endswith(".json")
+                    with page.expect_download() as downloading_pgn:
+                        page.locator("#exportPgn").click()
+                    assert downloading_pgn.value.suggested_filename.endswith(".pgn")
+                    with downloading_pgn.value.path().open(encoding="utf-8") as file:
+                        exported = chess.pgn.read_game(file)
+                    assert not exported.errors
+                    annotated = {
+                        str(ply)
+                        for ply, node in enumerate(exported.mainline(), 1)
+                        if node.comment
+                    }
+                    review_moves = set(
+                        page.locator(".review-moment").evaluate_all(
+                            "(buttons) => buttons.map(button => button.dataset.reviewPly)"
+                        )
+                    )
+                    assert annotated and annotated == review_moves
                     page.locator("#last").click()
                     assert "мат" in page.locator("#score").inner_text()
                     assert "мат" in page.locator("#reviewChartValue").inner_text()

@@ -49,6 +49,13 @@ def _rating(value):
     return int(value) if value and re.fullmatch(r"[0-9]{1,4}", value) else None
 
 
+def _header_text(headers, name, default=None):
+    value = headers.get(name, default)
+    if value is None:
+        return None
+    return re.sub(r'\\(["\\])', r"\1", value)
+
+
 def _parse(game, original):
     if game.errors:
         raise ValueError(str(game.errors[0]))
@@ -66,15 +73,15 @@ def _parse(game, original):
         raise ValueError("Недопустимая начальная позиция или вариант шахмат")
     headers = game.headers
     metadata = GameMetaData(
-        white=headers.get("White", "?"),
-        black=headers.get("Black", "?"),
+        white=_header_text(headers, "White", "?"),
+        black=_header_text(headers, "Black", "?"),
         white_elo=_rating(headers.get("WhiteElo")),
         black_elo=_rating(headers.get("BlackElo")),
         result=headers.get("Result", "*"),
         eco=headers.get("ECO"),
-        event=headers.get("Event"),
+        event=_header_text(headers, "Event"),
         date=headers.get("Date"),
-        source=headers.get("Source"),
+        source=_header_text(headers, "Source"),
     )
     initial = board.fen()
     moves = []

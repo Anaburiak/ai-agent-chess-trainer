@@ -28,6 +28,8 @@ from src.chess_answers import (
     candidate_start,
     gain_answer,
     gain_color,
+    improvement_answer,
+    improvement_move,
 )
 from src.coach_tools import game_tools
 from src.rag.search import (
@@ -232,6 +234,15 @@ def create_chat_router(library, trainer, material_search):
                     return
 
                 report = game_library.analyzed(id, body.mode)
+                if report and not body.variation and not wants_material(body.question):
+                    move = improvement_move(body.question, game["moves"], body.ply)
+                    if move is not None:
+                        analysis = report[move["ply"] - 1]
+                        answer, variants = improvement_answer(game, analysis)
+                        yield exact_reply(
+                            answer, topic_usage, [], move=move, variants=variants
+                        )
+                        return
                 server = game_tools(
                     game_library,
                     game,
