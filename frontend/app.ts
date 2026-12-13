@@ -912,7 +912,7 @@ function refreshCoach() {
     ? "Думает"
     : engineBusy
       ? "Stockfish анализирует"
-      : "На связи";
+      : "Активен";
   elementById("coachMode").textContent = freePosition
     ? "Вернись к партии для чата"
     : trainerConnected
