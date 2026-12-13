@@ -21,9 +21,18 @@ from src.chat_agent import (
     payload,
     run_agent,
 )
+from src.chat_cache import (
+    ZERO_USAGE,
+    CachedTurn,
+    chess_history,
+    local_reply,
+    repeatable_question,
+)
 from src.chess_answers import (
     ALTERNATIVE,
     blocked_move_answer,
+    brilliant_answer,
+    brilliant_move,
     candidate_answer,
     candidate_start,
     gain_answer,
@@ -104,6 +113,7 @@ def create_chat_router(library, trainer, material_search):
     router = APIRouter()
     active = set()
     conversations = OrderedDict()  # (page session, game ID) -> recent exchanges
+    last_replies = {}
     default_session = uuid4()  # For local API callers without a browser session header.
     session_header = Annotated[UUID | None, Header(alias="X-Chat-Session")]
 
@@ -120,6 +130,7 @@ def create_chat_router(library, trainer, material_search):
             raise HTTPException(409, "Сначала останови текущий ответ.")
         library().get(id)
         conversations.pop(key, None)
+        last_replies.pop(key, None)
         return {"messages": []}
 
     @router.post("/api/games/{id}/chat")
@@ -127,7 +138,10 @@ def create_chat_router(library, trainer, material_search):
         id: UUID, body: ChatQuestion, request: Request, session: session_header = None
     ):
         key = (session or default_session, id)
-        if trainer is None or not hasattr(trainer, "classify_topic"):
+        social_answer = local_reply(body.question)
+        if social_answer is None and (
+            trainer is None or not hasattr(trainer, "classify_topic")
+        ):
             raise HTTPException(503, "Для разговора с Роком подключи Yandex AI Studio.")
         if not body.question.strip():
             raise HTTPException(400, "Напиши вопрос.")
@@ -145,17 +159,33 @@ def create_chat_router(library, trainer, material_search):
         if body.fen and body.fen != board.fen():
             raise HTTPException(409, "Позиция изменилась. Выбери ход и повтори вопрос.")
         previous = conversations.get(key, [])
+        dialogue = chess_history(previous)
+        request_key = None
         active.add(key)
 
-        def remember(turn):
+        def remember(turn, cache_key=None):
             recent_turns = previous[-(MAX_TURNS_PER_CONVERSATION - 1) :]
             conversations[key] = [*recent_turns, turn]
             conversations.move_to_end(key)
             if len(conversations) > MAX_CONVERSATIONS:
-                conversations.popitem(last=False)
+                evicted, _ = conversations.popitem(last=False)
+                last_replies.pop(evicted, None)
+            if turn.get("small_talk") or turn.get("cached"):
+                return
+            if cache_key is None:
+                last_replies.pop(key, None)
+            else:
+                last_replies[key] = CachedTurn.save(cache_key, turn)
 
         def exact_reply(
-            answer, usage, tools, *, move=None, variants=None, candidate=None
+            answer,
+            usage,
+            tools,
+            *,
+            move=None,
+            variants=None,
+            candidate=None,
+            small_talk=False,
         ):
             reply_ply = candidate.ply if candidate else body.ply
             reply_board = candidate.board if candidate else board
@@ -174,16 +204,40 @@ def create_chat_router(library, trainer, material_search):
                 turn["discussed_move"] = {
                     field: move[field] for field in MOVE_LABEL_FIELDS
                 }
-            remember(turn)
+            if small_talk:
+                turn["small_talk"] = True
+            remember(turn, request_key)
             return payload({"type": "complete", "turn": turn}) + "\n"
 
         async def events():
+            nonlocal request_key
             answer_fragments = []
             called_tools = []
             verified_variants = []
             material_sources = {}
             try:
-                recent_questions = [turn["question"][:180] for turn in previous[-2:]]
+                if await request.is_disconnected():
+                    return
+                if social_answer is not None:
+                    yield exact_reply(
+                        social_answer, dict(ZERO_USAGE), [], small_talk=True
+                    )
+                    return
+                if repeatable_question(body.question):
+                    request_key = (
+                        body.question.strip(),
+                        body.ply,
+                        board.fen(),
+                        tuple(body.variation),
+                        body.mode,
+                        game_library.analysis_key(id, body.mode),
+                    )
+                    cached = last_replies.get(key)
+                    if cached and (turn := cached.replay(request_key, body.question)):
+                        remember(turn)
+                        yield payload({"type": "complete", "turn": turn}) + "\n"
+                        return
+                recent_questions = [turn["question"][:180] for turn in dialogue[-2:]]
                 allowed, topic_usage = await asyncio.to_thread(
                     trainer.classify_topic, body.question, recent_questions
                 )
@@ -235,6 +289,12 @@ def create_chat_router(library, trainer, material_search):
 
                 report = game_library.analyzed(id, body.mode)
                 if report and not body.variation and not wants_material(body.question):
+                    move = brilliant_move(body.question, game["moves"], body.ply)
+                    if move is not None:
+                        analysis = report[move["ply"] - 1]
+                        answer = brilliant_answer(game, analysis, body.mode)
+                        yield exact_reply(answer, topic_usage, [], move=move)
+                        return
                     move = improvement_move(body.question, game["moves"], body.ply)
                     if move is not None:
                         analysis = report[move["ply"] - 1]
@@ -301,14 +361,14 @@ def create_chat_router(library, trainer, material_search):
                     )
                     if "teaching_material" in context:
                         context.pop("move_into_current_board", None)
-                    if not context.get("named_played_moves") and previous:
-                        for prior_turn in reversed(previous[-3:]):
+                    if not context.get("named_played_moves") and dialogue:
+                        for prior_turn in reversed(dialogue[-3:]):
                             if prior_anchor := prior_turn.get("tactical_anchor"):
                                 context["previously_discussed_tactics"] = prior_anchor
                                 break
                 if body.variation:
                     context["preview_uci"] = body.variation
-                messages = messages_for(context, previous, body.question)
+                messages = messages_for(context, dialogue, body.question)
                 async with (
                     asyncio.timeout(75),
                     aclosing(run_agent(trainer, server, messages)) as response,
@@ -349,7 +409,8 @@ def create_chat_router(library, trainer, material_search):
                                     turn["sources"] = list(material_sources.values())[
                                         :3
                                     ]
-                                remember(turn)
+                                cacheable = event.pop("cacheable")
+                                remember(turn, request_key if cacheable else None)
                                 event["turn"] = turn
                         yield payload(event) + "\n"
             except httpx.HTTPStatusError as exc:

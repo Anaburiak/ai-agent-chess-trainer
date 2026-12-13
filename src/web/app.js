@@ -1,3 +1,4 @@
+import { bindBoardGestures, moveInSetup, pieceLayout, positionArrow, } from "./board.js";
 import { renderReview } from "./review.js";
 const elementById = (id) => document.getElementById(id);
 const createButton = (label, onClick, className = "") => {
@@ -20,6 +21,9 @@ let selectReviewPly;
 let previewPositions = [];
 let previewMoves = [];
 let previewStep = 0;
+let freePosition = null;
+let returnPly = null;
+let boardRevision = 0;
 const showAnalysisStatus = (text) => {
     elementById("status").textContent = text;
 };
@@ -27,13 +31,120 @@ async function request(url, options) {
     const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok)
-        throw Error(typeof data.detail === "string" ? data.detail : "Ошибка запроса");
+        throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : "Ошибка запроса"), { status: response.status });
     return data;
 }
 function reportAsyncErrors(action) {
     return () => {
         action().catch((e) => showAnalysisStatus(String(e.message)));
     };
+}
+const boardGestures = bindBoardGestures(elementById("board"), document.querySelector("#drawnArrows"), (from, to, piece) => void playOnBoard(from, to, piece), updateBoardControls);
+function updateBoardControls() {
+    elementById("back").hidden =
+        !game ||
+            (!previewPositions.length && !freePosition && !boardGestures.hasArrows());
+}
+function clearBoardChanges() {
+    boardRevision++;
+    previewPositions = [];
+    previewMoves = [];
+    previewStep = 0;
+    freePosition = null;
+    returnPly = null;
+    boardGestures.clear();
+    elementById("boardMessage").textContent = "";
+}
+function jumpToGamePly(ply) {
+    clearBoardChanges();
+    navigate(ply);
+}
+function currentFen() {
+    return (freePosition ??
+        (previewPositions.length
+            ? previewPositions[previewStep]
+            : game?.moves[selectedPly - 1]?.fen_after || game.initial_fen));
+}
+function showVariation(ply, positions, moves, step) {
+    boardRevision++;
+    returnPly ??= selectedPly;
+    freePosition = null;
+    selectedPly = ply;
+    previewPositions = positions;
+    previewMoves = moves;
+    previewStep = step;
+    elementById("boardMessage").textContent = "";
+    renderGame();
+}
+function showSetupPosition(fen) {
+    boardRevision++;
+    returnPly ??= selectedPly;
+    freePosition = fen;
+    elementById("boardMessage").textContent = "";
+    renderGame();
+}
+function choosePromotion() {
+    const picker = elementById("promotion");
+    return new Promise((resolve) => {
+        picker.returnValue = "";
+        picker.addEventListener("close", () => resolve(picker.returnValue), {
+            once: true,
+        });
+        picker.showModal();
+    });
+}
+async function playOnBoard(from, to, piece) {
+    if (!game)
+        return;
+    const message = elementById("boardMessage");
+    message.textContent = "";
+    const fen = currentFen();
+    const prefix = previewPositions.length
+        ? previewMoves.slice(0, previewStep)
+        : [];
+    const white = piece === piece.toUpperCase();
+    if (freePosition ||
+        (fen.split(" ")[1] === "w") !== white ||
+        prefix.length >= 64) {
+        showSetupPosition(moveInSetup(fen, from, to));
+        return;
+    }
+    const ticket = ++boardRevision;
+    const positions = previewPositions.length
+        ? previewPositions.slice(0, previewStep + 1)
+        : [fen];
+    try {
+        let promotion = "";
+        if (piece.toLowerCase() === "p" &&
+            from[1] === (white ? "7" : "2") &&
+            to[1] === (white ? "8" : "1") &&
+            Math.abs(from.charCodeAt(0) - to.charCodeAt(0)) <= 1) {
+            promotion = await choosePromotion();
+            if (!promotion || ticket !== boardRevision)
+                return;
+        }
+        const uci = from + to + promotion;
+        const result = await request("/api/variation", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fen, moves: [uci] }),
+        });
+        if (ticket === boardRevision) {
+            boardGestures.clear();
+            showVariation(selectedPly, [...positions, ...result.positions], [...prefix, uci], prefix.length + 1);
+        }
+    }
+    catch (error) {
+        if (ticket !== boardRevision)
+            return;
+        if (error instanceof Error && "status" in error && error.status === 400) {
+            boardGestures.clear();
+            showSetupPosition(moveInSetup(fen, from, to));
+        }
+        else
+            message.textContent =
+                error instanceof Error ? error.message : "Не удалось сделать ход.";
+    }
 }
 const pieceNames = {
     k: "король",
@@ -48,6 +159,7 @@ function makePiece(letter) {
     const type = letter.toLowerCase(), white = letter !== type;
     const piece = document.createElementNS(ns, "svg");
     piece.setAttribute("class", "piece");
+    piece.dataset.piece = letter;
     piece.setAttribute("viewBox", "0 0 64 64");
     piece.setAttribute("role", "img");
     piece.setAttribute("aria-label", pieceNames[type] + (white ? " белых" : " чёрных"));
@@ -76,10 +188,7 @@ function drawBoard(fen, lastMoveUci, bestMoveUci, move) {
     const files = "abcdefgh";
     const board = elementById("board");
     board.replaceChildren();
-    const cells = fen
-        .split(" ")[0]
-        .replace(/[1-8]/g, (n) => " ".repeat(+n))
-        .replaceAll("/", "");
+    const cells = pieceLayout(fen);
     for (let i = 0; i < 64; i++) {
         const squareIndex = flipped ? 63 - i : i;
         const x = squareIndex % 8;
@@ -112,15 +221,11 @@ function drawBoard(fen, lastMoveUci, bestMoveUci, move) {
             node.append(marker);
         board.append(node);
     }
-    const line = elementById("arrow").querySelector("line");
-    line.style.display = bestMoveUci ? "" : "none";
-    if (bestMoveUci) {
-        for (let i = 0; i < 2; i++) {
-            const x = files.indexOf(bestMoveUci[i * 2]), y = 8 - Number(bestMoveUci[i * 2 + 1]);
-            line.setAttribute("x" + (i + 1), String(0.5 + (flipped ? 7 - x : x)));
-            line.setAttribute("y" + (i + 1), String(0.5 + (flipped ? 7 - y : y)));
-        }
-    }
+    const engineArrow = document.querySelector("#engineArrow");
+    engineArrow.style.display = bestMoveUci ? "" : "none";
+    if (bestMoveUci)
+        positionArrow(engineArrow, bestMoveUci.slice(0, 2), bestMoveUci.slice(2, 4), flipped);
+    boardGestures.orient(flipped);
 }
 function displayScore(s) {
     if (!s)
@@ -132,8 +237,10 @@ function displayScore(s) {
         (s.mate ? " в " + Math.abs(s.mate) : ""));
 }
 function navigate(n) {
-    if (!game)
+    if (!game || freePosition)
         return;
+    boardRevision++;
+    elementById("boardMessage").textContent = "";
     if (previewPositions.length)
         previewStep = Math.max(0, Math.min(previewPositions.length - 1, n));
     else
@@ -142,6 +249,7 @@ function navigate(n) {
 }
 function renderGame() {
     refreshCoach();
+    updateBoardControls();
     elementById("overview").hidden = !game;
     elementById("overviewLink").hidden = !game;
     if (game)
@@ -160,8 +268,8 @@ function renderGame() {
         elementById("history").replaceChildren();
         selectReviewPly = undefined;
         elementById("decision").textContent = "";
-        elementById("arrow").querySelector("line").style.display = "none";
-        elementById("back").hidden = true;
+        document.querySelector("#engineArrow").style.display =
+            "none";
         elementById("export").hidden = true;
         elementById("exportPgn").hidden = true;
         elementById("ask").disabled = true;
@@ -174,19 +282,28 @@ function renderGame() {
         ? move?.after
         : displayedMoves[0]?.before;
     const bestLine = positionAnalysis?.lines[0];
-    const fen = previewPositions.length
-        ? previewPositions[previewStep]
-        : move?.fen_after || game.initial_fen;
-    drawBoard(fen, previewPositions.length ? "" : move?.uci || "", previewPositions.length ? "" : bestLine?.pv_uci[0] || "", previewPositions.length ? undefined : move);
-    elementById("counter").textContent = previewPositions.length
-        ? "Вариант " + previewStep + "/" + (previewPositions.length - 1)
-        : selectedPly + " / " + displayedMoves.length;
-    elementById("back").hidden = !previewPositions.length;
-    elementById("score").textContent = previewPositions.length
-        ? "Просмотр варианта"
-        : displayScore(bestLine?.white) + " · белые";
+    const isVariation = previewPositions.length > 0;
+    const onGameBoard = !isVariation && !freePosition;
+    const fen = currentFen();
+    drawBoard(fen, freePosition
+        ? ""
+        : isVariation
+            ? previewMoves[previewStep - 1] || ""
+            : move?.uci || "", onGameBoard ? bestLine?.pv_uci[0] || "" : "", onGameBoard ? move : undefined);
+    for (const id of ["first", "prev", "next", "last"])
+        elementById(id).disabled = !!freePosition;
+    elementById("counter").textContent = freePosition
+        ? "Расстановка"
+        : isVariation
+            ? "Вариант " + previewStep + "/" + (previewPositions.length - 1)
+            : selectedPly + " / " + displayedMoves.length;
+    elementById("score").textContent = freePosition
+        ? "Свободная расстановка"
+        : isVariation
+            ? "Просмотр варианта"
+            : displayScore(bestLine?.white) + " · белые";
     elementById("decision").textContent =
-        move?.before && !previewPositions.length
+        move?.before && onGameBoard
             ? [
                 move.san,
                 move.quality_label || move.classification,
@@ -200,10 +317,10 @@ function renderGame() {
                 .filter(Boolean)
                 .join(" · ")
             : "";
-    elementById("pv").textContent = previewPositions.length
-        ? ""
-        : bestLine?.pv_san.slice(0, 8).join(" ") || "";
-    const score = bestLine?.white;
+    elementById("pv").textContent = onGameBoard
+        ? bestLine?.pv_san.slice(0, 8).join(" ") || ""
+        : "";
+    const score = onGameBoard ? bestLine?.white : undefined;
     let evaluationPercent = 50;
     if (score) {
         evaluationPercent =
@@ -215,25 +332,22 @@ function renderGame() {
     }
     elementById("balance").style.height = evaluationPercent + "%";
     elementById("variants").replaceChildren();
-    if (!previewPositions.length)
+    if (onGameBoard)
         positionAnalysis?.lines.forEach((variant, index) => {
             if (variant.pv_uci.length)
                 elementById("variants").append(createButton("Вариант " + (index + 1) + " · " + variant.pv_san[0], reportAsyncErrors(async () => {
-                    const snapshot = gameRevision, from = selectedPly;
+                    const ticket = ++boardRevision;
+                    const moves = variant.pv_uci.slice(0, 64);
                     const result = await request("/api/variation", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             fen,
-                            moves: variant.pv_uci.slice(0, 64),
+                            moves,
                         }),
                     });
-                    if (snapshot === gameRevision && from === selectedPly) {
-                        previewMoves = variant.pv_uci.slice(0, 64);
-                        previewPositions = [fen, ...result.positions];
-                        previewStep = 1;
-                        renderGame();
-                    }
+                    if (ticket === boardRevision)
+                        showVariation(selectedPly, [fen, ...result.positions], moves, 1);
                 })));
         });
     const selected = elementById("history").querySelector(".current");
@@ -263,10 +377,7 @@ function renderHistory() {
             turn.append(label);
             view.append(turn);
         }
-        const moveButton = createButton(move.san, () => {
-            previewPositions = [];
-            navigate(move.ply);
-        });
+        const moveButton = createButton(move.san, () => jumpToGamePly(move.ply));
         moveButton.style.gridColumn = move.color === "white" ? "2" : "3";
         moveButton.dataset.ply = String(move.ply);
         moveButton.title = move.quality_label || move.classification || move.san;
@@ -278,10 +389,7 @@ function renderHistory() {
     const analysisReady = displayedMoves.some((move) => move.before);
     elementById("export").hidden = !analysisReady;
     elementById("exportPgn").hidden = !analysisReady;
-    selectReviewPly = renderReview(elementById("stats"), displayedMoves, game?.metadata, keyMoments, (ply) => {
-        previewPositions = [];
-        navigate(ply);
-    });
+    selectReviewPly = renderReview(elementById("stats"), displayedMoves, game?.metadata, keyMoments, jumpToGamePly);
     selectReviewPly?.(selectedPly);
 }
 async function refreshAnalysis(ticket) {
@@ -321,7 +429,7 @@ async function openGame(id) {
     displayedMoves = game.moves;
     keyMoments = {};
     selectedPly = 0;
-    previewPositions = [];
+    clearBoardChanges();
     showAnalysisStatus("");
     document
         .querySelectorAll(".gameLink")
@@ -365,6 +473,7 @@ async function loadGameLibrary(id) {
     else {
         ++gameRevision;
         game = null;
+        clearBoardChanges();
         void openChat();
         displayedMoves = [];
         elementById("title").textContent = "Добавьте первую партию";
@@ -457,11 +566,11 @@ elementById("last").onclick = () => navigate(10000);
 elementById("prev").onclick = () => navigate((previewPositions.length ? previewStep : selectedPly) - 1);
 elementById("next").onclick = () => navigate((previewPositions.length ? previewStep : selectedPly) + 1);
 elementById("back").onclick = () => {
-    previewPositions = [];
-    renderGame();
+    jumpToGamePly(returnPly ?? selectedPly);
 };
 document.onkeydown = (e) => {
     if (dialog.open ||
+        elementById("promotion").open ||
         ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName))
         return;
     const control = {
@@ -478,10 +587,10 @@ document.onkeydown = (e) => {
 elementById("mode").onchange = reportAsyncErrors(async () => {
     if (game) {
         engineBusy = false;
-        const n = selectedPly;
+        const n = returnPly ?? selectedPly;
         displayedMoves = game.moves;
         keyMoments = {};
-        previewPositions = [];
+        clearBoardChanges();
         renderHistory();
         navigate(n);
         await refreshAnalysis(++gameRevision);
@@ -572,19 +681,16 @@ function renderChat() {
         }
         for (const variant of turn.variants || []) {
             const button = createButton("На доску · " + variant.label, reportAsyncErrors(async () => {
-                const id = chatGameId;
+                if (!game)
+                    return;
+                const ticket = ++boardRevision;
                 const result = await request("/api/variation", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ fen: variant.fen, moves: variant.uci }),
                 });
-                if (id === chatGameId) {
-                    selectedPly = variant.ply;
-                    previewPositions = [variant.fen, ...result.positions];
-                    previewMoves = variant.uci;
-                    previewStep = variant.start_step ?? 1;
-                    renderGame();
-                }
+                if (ticket === boardRevision)
+                    showVariation(variant.ply, [variant.fen, ...result.positions], variant.uci, variant.start_step ?? 1);
             }), "chatVariation");
             text.append(button);
         }
@@ -600,11 +706,15 @@ function refreshCoach() {
         : engineBusy
             ? "Stockfish анализирует"
             : "На связи";
-    elementById("coachMode").textContent = trainerConnected
-        ? "Yandex AI Studio"
-        : "Чат отключён";
+    elementById("coachMode").textContent = freePosition
+        ? "Вернись к партии для чата"
+        : trainerConnected
+            ? "Yandex AI Studio"
+            : "Чат отключён";
     elementById("ask").disabled =
-        !trainerConnected || !chatReady || !!chatAbortController;
+        !trainerConnected || !chatReady || !!chatAbortController || !!freePosition;
+    if (game)
+        questionField.disabled = !!freePosition;
     elementById("clearChat").disabled =
         !chatHistory.length || !!chatAbortController;
     elementById("stopChat").hidden = !chatAbortController;
@@ -641,7 +751,11 @@ async function openChat(id) {
 }
 async function sendChat(input) {
     const id = chatGameId;
-    if (!id || !trainerConnected || !chatReady || chatAbortController)
+    if (!id ||
+        !trainerConnected ||
+        !chatReady ||
+        chatAbortController ||
+        freePosition)
         return;
     const abort = new AbortController();
     chatAbortController = abort;
@@ -719,16 +833,19 @@ async function sendChat(input) {
 elementById("askForm").onsubmit = (e) => {
     e.preventDefault();
     const text = questionField.value.trim();
-    if (!game || !text || chatAbortController || !trainerConnected || !chatReady)
+    if (!game ||
+        !text ||
+        chatAbortController ||
+        !trainerConnected ||
+        !chatReady ||
+        freePosition)
         return;
     questionField.value = "";
     void sendChat({
         question: text,
         ply: selectedPly,
         mode: selectedAnalysisMode(),
-        fen: previewPositions.length
-            ? previewPositions[previewStep]
-            : displayedMoves[selectedPly - 1]?.fen_after || game.initial_fen,
+        fen: currentFen(),
         variation: previewPositions.length
             ? previewMoves.slice(0, previewStep)
             : [],

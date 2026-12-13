@@ -315,6 +315,18 @@ output {
   background: #e6d6c1;
   user-select: none;
 }
+.square:has(.piece) {
+  cursor: grab;
+  touch-action: none;
+}
+.piece.pickedUp {
+  opacity: 0.3;
+}
+.piece.draggedPiece {
+  position: fixed;
+  z-index: 20;
+  transform: translate(-50%, -50%);
+}
 .dark {
   background: #9c8583;
 }
@@ -347,6 +359,23 @@ output {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.boardActions,
+.promotionChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.boardActions {
+  margin: 8px 0;
+  min-height: 38px;
+}
+#boardMessage {
+  color: #e6b487;
+}
+.promotionChoices {
+  flex-basis: 100%;
 }
 .controls {
   margin-top: 12px;

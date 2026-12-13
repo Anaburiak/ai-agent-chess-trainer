@@ -4,6 +4,7 @@ import chess
 
 from src.analyzer.move_effects import move_effects
 from src.chat_agent import move_evidence_for_chat
+from src.chess_answers import brilliant_answer
 from src.coach_tools import game_tools
 from src.parser.pgn_parser import parse_pgn
 
@@ -90,6 +91,47 @@ def test_chat_preloads_named_move_from_open_game_and_selected_move():
     board.push_san("e4")
     selected = move_evidence_for_chat(game, board, 1, None, "Зачем этот ход?")
     assert selected["move_into_current_board"]["newly_controlled_center"] == ["d5"]
+
+
+def test_chat_exposes_verified_brilliant_move_captures_for_both_references():
+    initial = "6r1/1p1nkp2/2p3b1/4r1pN/8/1B5N/P1P2PP1/3R1K2 w - - 0 27"
+    game = parse_pgn(f'[FEN "{initial}"]\n\n27. Rxd7+ *')["games"][0]
+    continuation = ["e7d7", "h5f6", "d7d6", "f6g8", "e5c5"]
+    report = [
+        {
+            **game["moves"][0],
+            "quality": "brilliant",
+            "quality_label": "Блестящий ход",
+            "best_move_san": "Rxd7+",
+            "player_before": {"cp": 2},
+            "player_after": {"cp": 5},
+            "before": {"lines": []},
+            "after": {"lines": [{"pv_uci": continuation}]},
+        },
+    ]
+    board = chess.Board(initial)
+    board.push_san("Rxd7+")
+    selected = move_evidence_for_chat(game, board, 1, report, "Почему это бриллиант?")
+    named = move_evidence_for_chat(game, board, 1, report, "Почему 27 ход блестящий?")
+
+    evidence = selected["move_into_current_board"]["brilliant_evidence"]
+    assert named["named_played_moves"][0]["brilliant_evidence"] == evidence
+    assert evidence["first_choice_before_move"] == "Rxd7+"
+    assert evidence["mover_score_after_cp"] == 5
+    assert evidence["verified_line"][:4] == [
+        {"san": "Kxd7", "captures": "rook"},
+        {"san": "Nf6+", "captures": None},
+        {"san": "Kd6", "captures": None},
+        {"san": "Nxg8", "captures": "rook"},
+    ]
+    answer = brilliant_answer(game, report[0], "deep")
+    assert "Kxd7" in answer and "Nxg8" in answer
+    assert answer.startswith("Если чёрные возьмут ладью")
+    assert "вилка, конь даёт шах и атакует ладью на g8" in answer
+    assert answer.index("вилка") < answer.index("Линия Stockfish")
+    assert "+5 cp" in answer
+    quick = {**report[0], "quality": "great", "quality_label": "Отличный ход"}
+    assert "«Отличный ход»" in brilliant_answer(game, quick, "quick")
 
 
 def test_byrne_fischer_qb4_answers_rook_threat_opened_by_axb6():

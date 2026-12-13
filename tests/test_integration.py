@@ -30,7 +30,17 @@ def test_api_storage(tmp_path):
     with TestClient(create_app(path)) as client:
         demo = client.get("/api/games").json()[0]
         assert demo["demo"] and demo["plies"] == 82
-        assert client.get("/").status_code == 200
+        for asset in ("/", "/style.css", "/app.js", "/board.js"):
+            response = client.get(asset)
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-cache"
+            cached = client.get(
+                asset, headers={"If-None-Match": response.headers["etag"]}
+            )
+            assert (
+                cached.status_code == 304
+                and cached.headers["cache-control"] == "no-cache"
+            )
         assert client.post("/api/games", content=b"x").status_code == 415
         header = {"Content-Type": "application/x-chess-pgn"}
         assert (

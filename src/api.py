@@ -27,6 +27,14 @@ log = logging.getLogger(__name__)
 Mode = Literal["quick", "deep"]
 
 
+class WebFiles(StaticFiles):
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if Path(full_path).suffix in {".html", ".css", ".js"}:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class Variation(BaseModel):
     fen: str = Field(max_length=120)
     moves: list[str] = Field(min_length=1, max_length=64)
@@ -72,11 +80,7 @@ def create_app(
         return app.state.library
 
     def saved(id, mode):
-        with lib().db() as db:
-            row = db.execute(
-                "SELECT key FROM reports WHERE id=? AND mode=?", (str(id), mode)
-            ).fetchone()
-        return row[0] if row else None
+        return lib().analysis_key(id, mode)
 
     # Capabilities and tools used by the board.
     @app.get("/api/trainer")
@@ -231,7 +235,7 @@ def create_app(
     app.include_router(create_chat_router(lib, trainer, material_search))
     app.mount(
         "/",
-        StaticFiles(directory=Path(__file__).with_name("web"), html=True),
+        WebFiles(directory=Path(__file__).with_name("web"), html=True),
         name="web",
     )
     return app

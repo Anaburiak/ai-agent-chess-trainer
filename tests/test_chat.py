@@ -17,6 +17,131 @@ def sse(*packets):
     )
 
 
+def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeypatch):
+    seen = []
+    generated = []
+    chess_question = "Привет, привет! Как ходит конь?"
+
+    def classify(self, question, previous):
+        seen.append((question, previous))
+        return question == chess_question, {"prompt_tokens": 10, "completion_tokens": 1}
+
+    async def generate(provider, server, messages):
+        generated.append(json.loads(messages[-1]["content"])["question"])
+        yield {"type": "delta", "text": "Конь ходит буквой Г."}
+        yield {
+            "type": "complete",
+            "usage": {"prompt_tokens": 30, "completion_tokens": 8},
+            "cacheable": True,
+        }
+
+    monkeypatch.setattr(YandexTrainer, "classify_topic", classify)
+    monkeypatch.setattr("src.chat_api.run_agent", generate)
+    provider = YandexTrainer("fixture", "folder", "fixture")
+    with TestClient(create_app(tmp_path / "small-talk.db", trainer=provider)) as client:
+        game_id = client.get("/api/games").json()[0]["game_id"]
+        url = f"/api/games/{game_id}/chat"
+        for question, reply in (
+            ("Привет, Рок!", "Привет!"),
+            ("Привет привет", "Привет!"),
+            ("Рок, привет-привет! 👋", "Привет!"),
+            ("Приветики! Как дела?", "Всё в порядке."),
+            ("Добрый день! Добрый день!", "Добрый день!"),
+            ("Спасибо!", "Пожалуйста!"),
+            ("Спасибо, спасибо!", "Пожалуйста!"),
+            ("Спасибо, Рок, пока!", "Пожалуйста. До встречи!"),
+            ("До встречи.", "До встречи!"),
+        ):
+            result = client.post(url, json={"ply": 0, "question": question})
+            turn = json.loads(result.text)["turn"]
+            assert turn["answer"].startswith(reply)
+            assert turn["usage"] == {"prompt_tokens": 0, "completion_tokens": 0}
+        assert seen == generated == []
+        mixed = "Привет привет, напиши сортировку пузырьком"
+        result = client.post(url, json={"ply": 0, "question": mixed})
+        assert json.loads(result.text)["turn"]["answer"].startswith("Я отвечаю только")
+
+        result = client.post(url, json={"ply": 0, "question": chess_question})
+        turn = json.loads(result.text.splitlines()[-1])["turn"]
+        assert turn["answer"] == "Конь ходит буквой Г."
+        assert seen == [(mixed, []), (chess_question, [])]
+        assert generated == [chess_question]
+
+
+def test_reply_cache_reuses_only_matching_chess_context(tmp_path, monkeypatch):
+    consultations = []
+    model_requests = []
+    analysis_revision = [None]
+    now = [1.0]
+
+    def classify(self, question, previous):
+        consultations.append((question, previous))
+        return True, {"prompt_tokens": 12, "completion_tokens": 1}
+
+    async def generate(provider, server, messages):
+        model_requests.append(messages)
+        yield {"type": "delta", "text": f"Ответ {len(model_requests)}"}
+        yield {
+            "type": "complete",
+            "usage": {"prompt_tokens": 80, "completion_tokens": 4},
+            "cacheable": True,
+        }
+
+    monkeypatch.setattr(YandexTrainer, "classify_topic", classify)
+    monkeypatch.setattr("src.chat_api.run_agent", generate)
+    monkeypatch.setattr(
+        "src.service.Library.analysis_key", lambda *args: analysis_revision[0]
+    )
+    monkeypatch.setattr("src.service.Library.analyzed", lambda *args: None)
+    monkeypatch.setattr("src.chat_cache.monotonic", lambda: now[0])
+    trainer = YandexTrainer("fixture", "folder", "fixture")
+
+    with TestClient(create_app(tmp_path / "cache.db", trainer=trainer)) as client:
+        game_id = client.get("/api/games").json()[0]["game_id"]
+        url = f"/api/games/{game_id}/chat"
+        headers = {"X-Chat-Session": str(uuid4())}
+        question = "Как работает слон?"
+
+        def ask(text=question, *, session=headers, **position):
+            body = {"ply": 0, "question": text, **position}
+            response = client.post(url, headers=session, json=body)
+            return json.loads(response.text.splitlines()[-1])["turn"]
+
+        first = ask()
+        assert first["usage"] == {"prompt_tokens": 92, "completion_tokens": 5}
+        ask("Спасибо!")
+        same = ask(question + " ")
+        assert same["answer"] == first["answer"]
+        assert same["cached"] and same["usage"] == {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+        }
+        assert len(consultations) == len(model_requests) == 1
+
+        assert not ask(ply=1).get("cached")
+        assert consultations[-1][1] == [question]
+        assert not ask(ply=1, mode="deep").get("cached")
+        assert not ask(ply=1, mode="deep", variation=["e7e5"]).get("cached")
+        assert not ask(ply=1, mode="deep", variation=["c7c5"]).get("cached")
+        assert ask(ply=1, mode="deep", variation=["c7c5"])["cached"]
+
+        analysis_revision[0] = "new-analysis"
+        assert not ask(ply=1, mode="deep", variation=["c7c5"]).get("cached")
+        now[0] += 901
+        assert not ask(ply=1, mode="deep", variation=["c7c5"]).get("cached")
+        assert not ask(
+            ply=1,
+            mode="deep",
+            variation=["c7c5"],
+            session={"X-Chat-Session": str(uuid4())},
+        ).get("cached")
+        ask("Почему?")
+        assert not ask("Почему?").get("cached")
+        ask()
+        assert client.delete(url, headers=headers).json() == {"messages": []}
+        assert not ask().get("cached")
+
+
 @pytest.mark.parametrize(
     ("question", "expected_topic", "use_tool"),
     [
@@ -298,9 +423,42 @@ def test_upstream_error_does_not_save_history(tmp_path, monkeypatch, code):
     ) as client:
         game = client.get("/api/games").json()[0]["game_id"]
         url = f"/api/games/{game}/chat"
-        response = client.post(url, json={"question": "Привет", "ply": 0})
+        response = client.post(url, json={"question": "Объясни ход конём", "ply": 0})
         assert json.loads(response.text)["type"] == "error"
         assert client.get(url).json() == {"messages": []}
+
+
+def test_truncated_reply_is_not_cached(tmp_path, monkeypatch):
+    original = httpx.AsyncClient
+    requests = []
+
+    def upstream(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            text=sse(
+                {
+                    "choices": [
+                        {"delta": {"content": "Слон ходит"}, "finish_reason": "length"}
+                    ]
+                }
+            ),
+        )
+
+    monkeypatch.setattr(YandexTrainer, "classify_topic", lambda *args: (True, {}))
+    monkeypatch.setattr(
+        "src.chat_agent.httpx.AsyncClient",
+        lambda **kw: original(**kw, transport=httpx.MockTransport(upstream)),
+    )
+    trainer = YandexTrainer("fixture", "folder", "fixture")
+    with TestClient(create_app(tmp_path / "truncated.db", trainer=trainer)) as client:
+        game = client.get("/api/games").json()[0]["game_id"]
+        url = f"/api/games/{game}/chat"
+        for _ in range(2):
+            response = client.post(url, json={"question": "Как ходит слон?", "ply": 0})
+            turn = json.loads(response.text.splitlines()[-1])["turn"]
+            assert "cached" not in turn
+        assert len(requests) == 2
 
 
 def test_biggest_gain_uses_each_movers_signed_score_and_excludes_mate():

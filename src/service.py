@@ -184,15 +184,17 @@ class Library:
             lambda engine: analyze_game(game, engine, settings, progress),
         )
 
-    def analyzed(self, id, mode):
+    def analysis_key(self, id, mode):
         with self.db() as db:
             report_entry = db.execute(
                 "SELECT key FROM reports WHERE id=? AND mode=?", (str(id), mode)
             ).fetchone()
+        return report_entry[0] if report_entry else None
+
+    def analyzed(self, id, mode):
+        key = self.analysis_key(id, mode)
         return (
-            [decorated(move, self.book) for move in self.cached(report_entry[0])]
-            if report_entry
-            else None
+            [decorated(move, self.book) for move in self.cached(key)] if key else None
         )
 
     def inspect(self, board, settings):

@@ -12,6 +12,7 @@ from src.analyzer.move_effects import (
     matching_moves,
     mentioned_moves,
     normalized_move,
+    principal_reply,
 )
 from src.analyzer.stockfish import profile
 from src.coach_tools import continuation_variant
@@ -45,6 +46,10 @@ PLAYED_MOVE_IMPROVEMENT = re.compile(
     r"\b(?:сыграть лучше|лучше (?:было )?сыграть|какой ход (?:был бы |был )?лучше)\b",
     re.IGNORECASE,
 )
+BRILLIANT_LABEL = re.compile(
+    r"\b(?:бриллиант\w*|блестящ\w*|brilliant)\b", re.IGNORECASE
+)
+EXERCISE_REQUEST = re.compile(r"\b(?:упражн|задач)\w*", re.IGNORECASE)
 INSTEAD_OF = re.compile(r"\bвместо\s+", re.IGNORECASE)
 PIECES = {
     chess.PAWN: "пешка",
@@ -158,14 +163,7 @@ def blocked_move_answer(question, board):
     )
 
 
-def improvement_move(question, moves, ply):
-    """Resolve a request for a better choice at a recorded move."""
-    if (
-        not PLAYED_MOVE_IMPROVEMENT.search(question)
-        or CURRENT_POSITION.search(question)
-        or re.search(r"\b(?:упражн|задач)\w*", question, re.IGNORECASE)
-    ):
-        return None
+def referenced_played_move(question, moves, ply):
     named = mentioned_moves(question, moves, ply)
     if named:
         return named[0] if len(named) == 1 else None
@@ -174,6 +172,101 @@ def improvement_move(question, moves, ply):
     selected = moves[ply - 1]
     colors = mentioned_colors(question.casefold().replace("ё", "е"))
     return selected if not colors or selected["color"] in colors else None
+
+
+def brilliant_move(question, moves, ply):
+    if not BRILLIANT_LABEL.search(question) or EXERCISE_REQUEST.search(question):
+        return None
+    if not re.search(
+        r"\b(?:почему|объясни\w*|за что|в ч[её]м)\b", question, re.IGNORECASE
+    ):
+        return None
+    return referenced_played_move(question, moves, ply)
+
+
+def brilliant_evidence(analysis, board_after):
+    line = analysis["after"]["lines"][0]
+    return {
+        "first_choice_before_move": analysis["best_move_san"],
+        "mover_score_before_cp": analysis["player_before"]["cp"],
+        "mover_score_after_cp": analysis["player_after"]["cp"],
+        "verified_line": principal_reply(board_after, line["pv_uci"], limit=5),
+    }
+
+
+def brilliant_answer(game, analysis, mode):
+    separator = ". " if analysis["color"] == "white" else "…"
+    label = f"{analysis['move_number']}{separator}{analysis['san']}"
+    if analysis.get("quality") != "brilliant":
+        quality = analysis.get("quality_label")
+        status = f"получил метку «{quality}»" if quality else "пока без метки"
+        answer = f"В этом анализе **{label}** {status}."
+        if mode == "quick":
+            answer += " Метку за проверенную жертву можно получить в глубоком анализе."
+        return answer
+
+    board = board_at(game, analysis["ply"])
+    evidence = brilliant_evidence(analysis, board)
+    replies = evidence["verified_line"]
+    pv = analysis["after"]["lines"][0]["pv_uci"][: len(replies)]
+    verified_moves = [chess.Move.from_uci(uci) for uci in pv]
+    capture_offer, response = verified_moves[:2]
+    position = board.copy(stack=False)
+    position.push(capture_offer)
+    gives_check = position.gives_check(response)
+    position.push(response)
+
+    offered = board.piece_type_at(chess.Move.from_uci(analysis["uci"]).to_square)
+    mover_is_white = analysis["color"] == "white"
+    opponent = "чёрные" if mover_is_white else "белые"
+    answer = (
+        f"Если {opponent} возьмут {CAPTURED_PIECES[offered]} ходом **{replies[0]['san']}**, "
+        f"последует **{replies[1]['san']}**"
+    )
+    continuation = verified_moves
+    for index in range(1, len(replies), 2):
+        if victim := replies[index]["captures"]:
+            continuation = verified_moves[: index + 1]
+            victim_type = chess.PIECE_NAMES.index(victim)
+            piece = CAPTURED_PIECES[victim_type]
+            target = verified_moves[index].to_square
+            attacker = position.piece_at(response.to_square)
+            attacked = position.piece_at(target)
+            if (
+                gives_check
+                and attacker
+                and attacked == chess.Piece(victim_type, position.turn)
+                and target in position.attacks(response.to_square)
+            ):
+                square = chess.square_name(target)
+                answer += f" — вилка, {PIECES[attacker.piece_type]} даёт шах и атакует {piece} на {square}."
+            elif index == 1:
+                answer += f" со взятием. В этом ответе забирают {piece}."
+            else:
+                check = " с шахом" if gives_check else ""
+                answer += f"{check}. В этой линии затем забирают {piece} ходом **{replies[index]['san']}**."
+            break
+    else:
+        answer += " с шахом." if gives_check else "."
+
+    score = evidence["mover_score_after_cp"]
+    side = "белых" if mover_is_white else "чёрных"
+    answer += (
+        f" Линия Stockfish после **{label}** — **{board.variation_san(continuation)}**. "
+        f"Оценка после жертвы — **{score:+} cp** за {side}."
+    )
+    return answer
+
+
+def improvement_move(question, moves, ply):
+    """Resolve a request for a better choice at a recorded move."""
+    if (
+        not PLAYED_MOVE_IMPROVEMENT.search(question)
+        or CURRENT_POSITION.search(question)
+        or EXERCISE_REQUEST.search(question)
+    ):
+        return None
+    return referenced_played_move(question, moves, ply)
 
 
 def improvement_answer(game, row):

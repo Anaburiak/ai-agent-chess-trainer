@@ -38,6 +38,10 @@ def test_browser_workflow(tmp_path):
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
                 page.goto(url)
                 page.wait_for_selector("#board .square:nth-child(64)")
+                assert (
+                    page.locator(".boardFrame").bounding_box()["height"]
+                    == page.locator("#board").bounding_box()["height"]
+                )
                 assert "Byrne" in page.locator("h1").inner_text()
                 assert (
                     page.locator("#history").bounding_box()["x"]
@@ -49,10 +53,86 @@ def test_browser_workflow(tmp_path):
                     page.locator('[data-square="f3"] .piece use').get_attribute("href")
                     == "/pieces.svg#wn"
                 )
+
+                def drag(from_square, to_square, button="left"):
+                    origin = page.locator(f'[data-square="{from_square}"]')
+                    target = page.locator(f'[data-square="{to_square}"]')
+                    origin.scroll_into_view_if_needed()
+                    start, end = origin.bounding_box(), target.bounding_box()
+                    page.mouse.move(
+                        start["x"] + start["width"] / 2,
+                        start["y"] + start["height"] / 2,
+                    )
+                    page.mouse.down(button=button)
+                    page.mouse.move(
+                        end["x"] + end["width"] / 2,
+                        end["y"] + end["height"] / 2,
+                        steps=8,
+                    )
+                    page.mouse.up(button=button)
+
+                drag("f3", "g5", "right")
+                arrow = page.locator(
+                    '#drawnArrows polygon[data-from="f3"][data-to="g5"]'
+                )
+                assert arrow.count() == 1
+                assert arrow.get_attribute("transform").startswith("translate(5.5 ")
+                assert len(arrow.get_attribute("points").split()) == 7
                 page.locator("#flip").click()
                 assert (
                     page.locator(".square").first.get_attribute("data-square") == "h1"
                 )
+                assert arrow.get_attribute("transform").startswith("translate(2.5 ")
+                drag("f3", "g5", "right")
+                assert arrow.count() == 0
+                drag("f3", "g5", "right")
+                page.locator('[data-square="h4"]').click()
+                assert arrow.count() == 0
+                drag("f3", "g5", "right")
+                drag("f3", "g5")
+                assert page.locator("#counter").inner_text() == "Расстановка"
+                assert (
+                    page.locator('[data-square="g5"] .piece use').get_attribute("href")
+                    == "/pieces.svg#wn"
+                )
+                assert arrow.count() == 0
+                drag("g5", "g6")
+                assert (
+                    page.locator('[data-square="g6"] .piece use').get_attribute("href")
+                    == "/pieces.svg#wn"
+                )
+                page.locator("#back").click()
+                assert page.locator("#counter").inner_text() == "1 / 82"
+                drag("e7", "e4")
+                page.wait_for_selector('[data-square="e4"] .piece')
+                assert page.locator("#counter").inner_text() == "Расстановка"
+                page.locator("#back").click()
+                drag("f3", "g5", "right")
+                drag("e7", "e5")
+                page.wait_for_selector('[data-square="e5"] .piece')
+                assert page.locator("#counter").inner_text() == "Вариант 1/1"
+                assert arrow.count() == 0
+                assert page.get_by_role("button", name="Расставить фигуры").count() == 0
+                drag("f3", "g5", "right")
+                assert arrow.count() == 1
+                drag("f3", "f6")
+                assert (
+                    page.locator('[data-square="f6"] .piece use').get_attribute("href")
+                    == "/pieces.svg#wn"
+                )
+                assert page.locator("#counter").inner_text() == "Расстановка"
+                assert arrow.count() == 0
+                page.locator("#back").click()
+                assert page.locator("#counter").inner_text() == "1 / 82"
+                assert (
+                    page.locator('[data-square="e7"] .piece use').get_attribute("href")
+                    == "/pieces.svg#bp"
+                )
+                assert (
+                    page.locator('[data-square="f3"] .piece use').get_attribute("href")
+                    == "/pieces.svg#wn"
+                )
+                assert page.locator("#drawnArrows polygon").count() == 0
                 page.locator("#import").click()
                 page.locator("#pgn").fill("bad game")
                 page.locator("#submit").click()

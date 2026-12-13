@@ -47,14 +47,13 @@ def key_moments(rows: list[dict]) -> dict[int, list[str]]:
     add(reversal, "Смена преимущества")
     for move in [row for row in ranked_loss if row.get("quality") == "miss"][:3]:
         add(move, "Упущенная возможность")
-    strong_moves = [row for row in rows if row.get("quality") in ("brilliant", "great")]
-    for move in strong_moves[:3]:
-        label = (
-            "Блестящее решение"
-            if move["quality"] == "brilliant"
-            else "Отличное решение"
-        )
-        add(move, label)
+    brilliant_moves = [move for move in rows if move.get("quality") == "brilliant"]
+    for move in brilliant_moves:
+        add(move, "Блестящее решение")
+    great_limit = max(0, 3 - len(brilliant_moves))
+    great_moves = [move for move in rows if move.get("quality") == "great"]
+    for move in great_moves[:great_limit]:
+        add(move, "Отличное решение")
     if not labels and rows:
         # A forced line may contain only mate scores, with no numerical swing.
         terminal = rows[-1]["after"].get("terminal")

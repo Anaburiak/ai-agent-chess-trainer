@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#141318" />
     <title>AI Chess Trainer · Студия разбора</title>
-    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/style.css?v=board-5" />
   </head>
   <body>
     <header>
@@ -57,26 +57,9 @@
             </div>
             <div class="boardFrame">
               <div id="board" aria-label="Шахматная доска"></div>
-              <svg id="arrow" viewBox="0 0 8 8" aria-hidden="true">
-                <defs>
-                  <marker
-                    id="tip"
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="3"
-                    markerHeight="3"
-                    orient="auto"
-                  >
-                    <path d="M0 0 10 5 0 10z" fill="#ce702f" />
-                  </marker>
-                </defs>
-                <line
-                  marker-end="url(#tip)"
-                  stroke="#ce702f"
-                  stroke-width=".13"
-                  opacity=".85"
-                />
+              <svg id="arrow" viewBox="0 0 8 8" fill="#ce702f" aria-hidden="true">
+                <polygon id="engineArrow" opacity=".85" />
+                <g id="drawnArrows" opacity=".85"></g>
               </svg>
             </div>
           </div>
@@ -99,6 +82,10 @@
             <option value="quick">Быстрый анализ</option>
             <option value="deep">Глубокий анализ</option></select
           ><button class="primary" id="analyze">Анализировать</button>
+        </div>
+        <div class="boardActions" aria-label="Инструменты доски">
+          <button type="button" id="back" hidden>Вернуться к партии</button>
+          <small id="boardMessage" role="status"></small>
         </div>
         <small id="source"></small>
       </section>
@@ -154,7 +141,6 @@
           <p id="decision"></p>
           <p id="pv"></p>
           <div id="variants"></div>
-          <button id="back" hidden>Вернуться к партии</button>
         </section>
       </section>
       <section
@@ -195,7 +181,22 @@
       <p id="importError" role="alert"></p>
       <button id="submit" class="primary">Импортировать</button>
     </dialog>
+    <dialog id="promotion" aria-labelledby="promotionTitle">
+      <form method="dialog">
+        <h2 id="promotionTitle">Превращение пешки</h2>
+        <button value="" aria-label="Отменить">×</button>
+        <div class="promotionChoices">
+          <button value="q">Ферзь</button>
+          <button value="r">Ладья</button>
+          <button value="b">Слон</button>
+          <button value="n">Конь</button>
+        </div>
+      </form>
+    </dialog>
     <script src="/markdown-it.js"></script>
-    <script type="module" src="/app.js"></script>
+    <script type="importmap">
+      { "imports": { "/board.js": "/board.js?v=board-5" } }
+    </script>
+    <script type="module" src="/app.js?v=board-5"></script>
   </body>
 </html>

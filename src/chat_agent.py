@@ -9,6 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from src.analyzer.move_effects import mentioned_moves, principal_reply
 from src.analyzer.threats import tactical_context
+from src.chess_answers import brilliant_evidence
 from src.coach_tools import move_summary, next_move_facts
 from src.rag.search import source_links, teaching_excerpts
 from src.service import board_at
@@ -86,6 +87,9 @@ def move_evidence_for_chat(game, board, ply, report, question):
                 analysis = report[row["ply"] - 1]
                 line = analysis["after"]["lines"][0]
                 facts["stockfish_reply"] = principal_reply(origin, line["pv_uci"])
+                facts["quality_label"] = analysis.get("quality_label")
+                if analysis.get("quality") == "brilliant":
+                    facts["brilliant_evidence"] = brilliant_evidence(analysis, origin)
                 facts["stockfish_alternatives"] = [
                     {"san": choice["pv_san"][0], "mover_score": choice[row["color"]]}
                     for choice in analysis["before"]["lines"]
@@ -98,6 +102,11 @@ def move_evidence_for_chat(game, board, ply, report, question):
         origin = board.copy()
         played = origin.pop()
         facts = tactical_context(origin, played)
+        if report and ply and len(board.move_stack) == ply:
+            analysis = report[ply - 1]
+            facts["quality_label"] = analysis.get("quality_label")
+            if analysis.get("quality") == "brilliant":
+                facts["brilliant_evidence"] = brilliant_evidence(analysis, board)
         evidence["move_into_current_board"] = {
             key: value for key, value in facts.items() if value
         }
@@ -159,6 +168,7 @@ async def run_agent(provider, server, messages):
         for t in await server.list_tools()
     ]
     tool_call_count = 0
+    tool_failed = False
     usage_totals = {"prompt_tokens": 0, "completion_tokens": 0}
     async with httpx.AsyncClient(timeout=30) as client:
         for round_index in range(MAX_ROUNDS):
@@ -175,6 +185,7 @@ async def run_agent(provider, server, messages):
             tool_calls = {}
             answer_fragments = []
             stream_finished = False
+            stopped = False
             async with client.stream(
                 "POST", ENDPOINT, headers=provider.headers(), json=request_body
             ) as response:
@@ -191,6 +202,7 @@ async def run_agent(provider, server, messages):
                         usage_totals[key] += (chunk.get("usage") or {}).get(key, 0) or 0
                     for choice in chunk.get("choices", []):
                         stream_finished |= choice.get("finish_reason") is not None
+                        stopped |= choice.get("finish_reason") == "stop"
                         message_delta = choice.get("delta") or {}
                         if value := message_delta.get("content"):
                             answer_fragments.append(value)
@@ -214,7 +226,11 @@ async def run_agent(provider, server, messages):
             if not tool_calls:
                 if not "".join(answer_fragments).strip():
                     raise RuntimeError("Модель вернула пустой ответ.")
-                yield {"type": "complete", "usage": usage_totals}
+                yield {
+                    "type": "complete",
+                    "usage": usage_totals,
+                    "cacheable": stopped and not tool_failed,
+                }
                 return
             if (
                 len(tool_calls) > MAX_TOOL_CALLS - tool_call_count
@@ -253,12 +269,14 @@ async def run_agent(provider, server, messages):
                         }
                     content = payload(data)
                     if len(content) > 9000:
+                        tool_failed = True
                         content = payload(
                             {
                                 "error": "Результат слишком большой. Запроси меньший диапазон."
                             }
                         )
                 except (ToolError, ValueError, TypeError) as exc:
+                    tool_failed = True
                     cause = exc.__cause__
                     content = payload(
                         {

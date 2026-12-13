@@ -186,11 +186,11 @@ def move_effects(board, move):
     }
 
 
-def principal_reply(board, pv):
+def principal_reply(board, pv, *, limit=3):
     """A short verified line including exactly what its moves capture."""
     after = board.copy(stack=False)
     reply = []
-    for uci in pv[:3]:
+    for uci in pv[:limit]:
         move = after.parse_uci(uci)
         reply.append(
             {
