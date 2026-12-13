@@ -39,11 +39,11 @@ function reportAsyncErrors(action) {
         action().catch((e) => showAnalysisStatus(String(e.message)));
     };
 }
-const boardGestures = bindBoardGestures(elementById("board"), document.querySelector("#drawnArrows"), (from, to, piece) => void playOnBoard(from, to, piece), updateBoardControls);
+const boardGestures = bindBoardGestures(elementById("board"), document.querySelector("#drawnMarks"), (from, to, piece) => void playOnBoard(from, to, piece), updateBoardControls);
 function updateBoardControls() {
     elementById("back").hidden =
         !game ||
-            (!previewPositions.length && !freePosition && !boardGestures.hasArrows());
+            (!previewPositions.length && !freePosition && !boardGestures.hasMarks());
 }
 function clearBoardChanges() {
     boardRevision++;

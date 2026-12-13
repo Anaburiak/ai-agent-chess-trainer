@@ -71,9 +71,30 @@ def test_browser_workflow(tmp_path):
                     )
                     page.mouse.up(button=button)
 
+                knight = page.locator('#board [data-square="f3"]')
+                circle = page.locator('#drawnMarks circle[data-circle="f3"]')
+                knight.click(button="right")
+                assert circle.count() == 1
+                assert circle.get_attribute("cx") == "5.5"
+                assert circle.get_attribute("cy") == "5.5"
+                assert page.locator("#back").is_visible()
+                knight.click(button="right")
+                assert circle.count() == 0
+
+                empty_square = page.locator('#board [data-square="h4"]')
+                empty_circle = page.locator('#drawnMarks circle[data-circle="h4"]')
+                empty_square.click(button="right")
+                assert empty_circle.count() == 1
+                assert empty_circle.get_attribute("cx") == "7.5"
+                assert empty_circle.get_attribute("cy") == "4.5"
+                empty_square.click(button="right")
+                assert empty_circle.count() == 0
+
+                knight.click(button="right")
+                empty_square.click(button="right")
                 drag("f3", "g5", "right")
                 arrow = page.locator(
-                    '#drawnArrows polygon[data-from="f3"][data-to="g5"]'
+                    '#drawnMarks polygon[data-from="f3"][data-to="g5"]'
                 )
                 assert arrow.count() == 1
                 assert arrow.get_attribute("transform").startswith("translate(5.5 ")
@@ -83,11 +104,19 @@ def test_browser_workflow(tmp_path):
                     page.locator(".square").first.get_attribute("data-square") == "h1"
                 )
                 assert arrow.get_attribute("transform").startswith("translate(2.5 ")
+                assert circle.get_attribute("cx") == "2.5"
+                assert circle.get_attribute("cy") == "2.5"
+                assert empty_circle.get_attribute("cx") == "0.5"
+                assert empty_circle.get_attribute("cy") == "3.5"
                 drag("f3", "g5", "right")
                 assert arrow.count() == 0
+                assert circle.count() == 1
                 drag("f3", "g5", "right")
-                page.locator('[data-square="h4"]').click()
+                empty_square.click()
                 assert arrow.count() == 0
+                assert circle.count() == 0
+                assert empty_circle.count() == 0
+                knight.click(button="right")
                 drag("f3", "g5", "right")
                 drag("f3", "g5")
                 assert page.locator("#counter").inner_text() == "Расстановка"
@@ -96,6 +125,7 @@ def test_browser_workflow(tmp_path):
                     == "/pieces.svg#wn"
                 )
                 assert arrow.count() == 0
+                assert circle.count() == 0
                 drag("g5", "g6")
                 assert (
                     page.locator('[data-square="g6"] .piece use').get_attribute("href")
@@ -132,7 +162,7 @@ def test_browser_workflow(tmp_path):
                     page.locator('[data-square="f3"] .piece use').get_attribute("href")
                     == "/pieces.svg#wn"
                 )
-                assert page.locator("#drawnArrows polygon").count() == 0
+                assert page.locator("#drawnMarks > *").count() == 0
                 page.locator("#import").click()
                 page.locator("#pgn").fill("bad game")
                 page.locator("#submit").click()

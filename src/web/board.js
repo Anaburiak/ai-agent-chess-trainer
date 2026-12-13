@@ -49,22 +49,35 @@ export function moveInSetup(fen, from, to) {
     }
     return [ranks.join("/"), ...fen.split(" ").slice(1)].join(" ");
 }
-export function bindBoardGestures(board, arrowsLayer, onMove, onArrowsChange) {
+export function bindBoardGestures(board, marksLayer, onMove, onMarksChange) {
     const arrows = new Map();
+    const circles = new Set();
     let gesture;
     let flipped = false;
     function draw() {
-        arrowsLayer.replaceChildren();
+        marksLayer.replaceChildren();
+        for (const square of circles) {
+            const [x, y] = squareCenter(square, flipped);
+            const circle = document.createElementNS(svgNamespace, "circle");
+            circle.dataset.circle = square;
+            circle.setAttribute("cx", String(x));
+            circle.setAttribute("cy", String(y));
+            circle.setAttribute("r", "0.44");
+            circle.setAttribute("fill", "none");
+            circle.setAttribute("stroke", "currentColor");
+            circle.setAttribute("stroke-width", "0.07");
+            marksLayer.append(circle);
+        }
         const active = gesture?.button === 2 ? gesture : undefined;
-        const marks = [...arrows.values()];
+        const visibleArrows = [...arrows.values()];
         if (active?.to && active.from !== active.to)
-            marks.push({ from: active.from, to: active.to });
-        for (const { from, to } of marks) {
+            visibleArrows.push({ from: active.from, to: active.to });
+        for (const { from, to } of visibleArrows) {
             const arrow = document.createElementNS(svgNamespace, "polygon");
             positionArrow(arrow, from, to, flipped);
             arrow.dataset.from = from;
             arrow.dataset.to = to;
-            arrowsLayer.append(arrow);
+            marksLayer.append(arrow);
         }
     }
     function squareAt(x, y) {
@@ -79,18 +92,25 @@ export function bindBoardGestures(board, arrowsLayer, onMove, onArrowsChange) {
         gesture = undefined;
         draw();
     }
+    const hasMarks = () => arrows.size > 0 || circles.size > 0;
+    function clear() {
+        arrows.clear();
+        circles.clear();
+        finish();
+    }
     board.addEventListener("contextmenu", (event) => event.preventDefault());
     board.addEventListener("pointerdown", (event) => {
         if (gesture || (event.button !== 0 && event.button !== 2))
             return;
         const square = squareAt(event.clientX, event.clientY);
-        if (event.button === 0 && arrows.size) {
-            arrows.clear();
-            draw();
-            onArrowsChange();
+        if (event.button === 0 && hasMarks()) {
+            clear();
+            onMarksChange();
         }
         const from = square?.dataset.square;
-        const piece = square?.querySelector(".piece");
+        const piece = event.button === 0
+            ? square?.querySelector(".piece")
+            : null;
         if (!from || (event.button === 0 && !piece))
             return;
         if (event.pointerType === "mouse")
@@ -99,7 +119,7 @@ export function bindBoardGestures(board, arrowsLayer, onMove, onArrowsChange) {
             pointer: event.pointerId,
             button: event.button,
             from,
-            piece: event.button === 0 ? (piece ?? undefined) : undefined,
+            piece: piece ?? undefined,
             startX: event.clientX,
             startY: event.clientY,
         };
@@ -134,16 +154,22 @@ export function bindBoardGestures(board, arrowsLayer, onMove, onArrowsChange) {
         const { button, from, piece } = gesture;
         const to = squareAt(event.clientX, event.clientY)?.dataset.square;
         finish();
-        if (!to || to === from)
+        if (!to)
             return;
         if (button === 2) {
-            const key = from + to;
-            if (!arrows.delete(key))
-                arrows.set(key, { from, to });
+            if (from === to) {
+                if (!circles.delete(from))
+                    circles.add(from);
+            }
+            else {
+                const key = from + to;
+                if (!arrows.delete(key))
+                    arrows.set(key, { from, to });
+            }
             draw();
-            onArrowsChange();
+            onMarksChange();
         }
-        else if (piece?.dataset.piece) {
+        else if (to !== from && piece?.dataset.piece) {
             onMove(from, to, piece.dataset.piece);
         }
     });
@@ -154,11 +180,8 @@ export function bindBoardGestures(board, arrowsLayer, onMove, onArrowsChange) {
         });
     }
     return {
-        hasArrows: () => arrows.size > 0,
-        clear() {
-            arrows.clear();
-            finish();
-        },
+        hasMarks,
+        clear,
         orient(reverse) {
             flipped = reverse;
             draw();

@@ -102,7 +102,7 @@ function reportAsyncErrors(action: () => Promise<void>) {
 }
 const boardGestures = bindBoardGestures(
   elementById("board"),
-  document.querySelector<SVGGElement>("#drawnArrows")!,
+  document.querySelector<SVGGElement>("#drawnMarks")!,
   (from, to, piece) => void playOnBoard(from, to, piece),
   updateBoardControls,
 );
@@ -110,7 +110,7 @@ const boardGestures = bindBoardGestures(
 function updateBoardControls() {
   elementById("back").hidden =
     !game ||
-    (!previewPositions.length && !freePosition && !boardGestures.hasArrows());
+    (!previewPositions.length && !freePosition && !boardGestures.hasMarks());
 }
 
 function clearBoardChanges() {
