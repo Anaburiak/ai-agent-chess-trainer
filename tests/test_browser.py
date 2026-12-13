@@ -72,6 +72,24 @@ def test_browser_workflow(tmp_path):
                     page.mouse.up(button=button)
 
                 knight = page.locator('#board [data-square="f3"]')
+                knight.scroll_into_view_if_needed()
+                original_piece = knight.locator(".piece")
+                bounds = original_piece.bounding_box()
+                x = round(bounds["x"] + bounds["width"] * 0.3)
+                y = round(bounds["y"] + bounds["height"] * 0.3)
+                page.mouse.move(x, y)
+                page.mouse.down()
+                dragged_piece = page.locator("body > .draggedPiece")
+                assert dragged_piece.is_visible()
+                preview = dragged_piece.bounding_box()
+                assert preview["x"] + preview["width"] / 2 == pytest.approx(x, abs=1)
+                assert preview["y"] + preview["height"] / 2 == pytest.approx(y, abs=1)
+                page.mouse.up()
+                assert dragged_piece.count() == 0
+                assert knight.locator(".pickedUp").count() == 0
+                assert original_piece.is_visible()
+                assert page.locator("#counter").inner_text() == "1 / 82"
+
                 circle = page.locator('#drawnMarks circle[data-circle="f3"]')
                 knight.click(button="right")
                 assert circle.count() == 1

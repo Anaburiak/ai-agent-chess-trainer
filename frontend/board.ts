@@ -9,8 +9,6 @@ type BoardGesture = {
   to?: string;
   piece?: SVGSVGElement;
   ghost?: SVGSVGElement;
-  startX: number;
-  startY: number;
 };
 
 function squareCenter(square: string, flipped: boolean) {
@@ -154,10 +152,20 @@ export function bindBoardGestures(
       button: event.button,
       from,
       piece: piece ?? undefined,
-      startX: event.clientX,
-      startY: event.clientY,
     };
     board.setPointerCapture(event.pointerId);
+    if (piece) {
+      const { width, height } = piece.getBoundingClientRect();
+      const ghost = piece.cloneNode(true) as SVGSVGElement;
+      ghost.classList.add("draggedPiece");
+      ghost.style.width = `${width}px`;
+      ghost.style.height = `${height}px`;
+      ghost.style.left = `${event.clientX}px`;
+      ghost.style.top = `${event.clientY}px`;
+      piece.classList.add("pickedUp");
+      document.body.append(ghost);
+      gesture.ghost = ghost;
+    }
   });
   board.addEventListener("pointermove", (event) => {
     if (!gesture || event.pointerId !== gesture.pointer) return;
@@ -166,24 +174,9 @@ export function bindBoardGestures(
       draw();
       return;
     }
-    if (!gesture.ghost && gesture.piece) {
-      if (
-        Math.hypot(
-          event.clientX - gesture.startX,
-          event.clientY - gesture.startY,
-        ) < 4
-      )
-        return;
-      const size = gesture.piece.getBoundingClientRect().width;
-      gesture.ghost = gesture.piece.cloneNode(true) as SVGSVGElement;
-      gesture.piece.classList.add("pickedUp");
-      gesture.ghost.classList.add("draggedPiece");
-      gesture.ghost.style.width = gesture.ghost.style.height = size + "px";
-      document.body.append(gesture.ghost);
-    }
     if (gesture.ghost) {
-      gesture.ghost.style.left = event.clientX + "px";
-      gesture.ghost.style.top = event.clientY + "px";
+      gesture.ghost.style.left = `${event.clientX}px`;
+      gesture.ghost.style.top = `${event.clientY}px`;
     }
   });
   board.addEventListener("pointerup", (event) => {
