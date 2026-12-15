@@ -131,6 +131,7 @@ def compare(before, after, color):
     return {
         "cpl": cpl,
         "classification": classification,
+        "analysis_status": "success" if cpl is not None else "needs_manual",
         "best_move_uci": next(iter(best_line["pv_uci"]), None),
         "best_move_san": next(iter(best_line["pv_san"]), None),
         "before": before,

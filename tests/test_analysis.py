@@ -81,8 +81,10 @@ def test_perspective_and_mate():
     for color, sign in [("white", 1), ("black", -1)]:
         row = compare(snapshot(cp(60 * sign)), snapshot(cp(-10 * sign)), color)
         assert row["cpl"] == 70 and row["best_move_san"] is None
+        assert row["analysis_status"] == "success"
         row = compare(snapshot(mate(2 * sign)), snapshot(cp(80 * sign)), color)
         assert row["cpl"] is None and row["classification"] == "Пропущенный мат"
+        assert row["analysis_status"] == "needs_manual"
         assert (
             compare(snapshot(cp(0)), snapshot(mate(-2 * sign)), color)["classification"]
             == "Допущен мат"

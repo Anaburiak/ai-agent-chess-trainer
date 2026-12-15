@@ -10,7 +10,7 @@ import chess
 import chess.pgn
 
 from src.models.game_metadata import GameMetaData
-from src.models.game_report import Example
+from src.models.game_report import GameReport
 from src.models.move import Move
 
 REPORTS_DIR = Path(__file__).resolve().parents[2] / "data" / "processed_games"
@@ -31,8 +31,9 @@ def load_game_report(file) -> dict:
 
 def validate_game_report(load_game_result: dict) -> bool:
     try:
-        Example.model_validate(
-            {**load_game_result, "moves": load_game_result["moves_list"]}
+        GameReport.model_validate(
+            {**load_game_result, "moves": load_game_result["moves_list"]},
+            extra="ignore",  # Saved reports can also contain full engine evidence.
         )
         return all(
             load_game_result.get(k) for k in ("white", "black", "result")
