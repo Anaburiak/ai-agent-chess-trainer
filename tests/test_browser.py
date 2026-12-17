@@ -222,6 +222,17 @@ def test_browser_workflow(tmp_path):
                     page.locator("[data-ply='1'] .quality").wait_for()
                     chart = page.locator(".review-chart")
                     chart.wait_for()
+                    page.set_viewport_size({"width": 320, "height": 620})
+                    page.wait_for_function(
+                        "document.querySelector('.review-chart').viewBox.baseVal.width < 300"
+                    )
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= innerWidth"
+                    )
+                    page.set_viewport_size({"width": 1440, "height": 920})
+                    page.wait_for_function(
+                        "document.querySelector('.review-chart').viewBox.baseVal.width > 450"
+                    )
                     stats = page.locator(".review-comparison")
                     assert "Smoke" in stats.inner_text()
                     assert stats.locator("tbody tr").count() == 13
@@ -405,6 +416,34 @@ def test_browser_workflow(tmp_path):
                 page.reload()
                 page.wait_for_selector("#coachMode:text('Yandex AI Studio')")
                 assert page.get_by_role("button", name="Спросить").is_enabled()
+                page.set_viewport_size({"width": 320, "height": 420})
+                board = page.locator("#board").bounding_box()
+                assert board["width"] == pytest.approx(board["height"], abs=1)
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                page.locator("#import").click()
+                modal = page.locator("#dialog")
+                assert modal.is_visible()
+                assert modal.bounding_box()["height"] <= 420
+                page.keyboard.press("Escape")
+
+                page.locator("[data-workspace-study]").click()
+                page.locator("#studyDeskTitle").wait_for()
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                page.goto(url + "/study.html")
+                page.locator("#studyDeskTitle").wait_for()
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                page.goto(url + "/api/study/page/ending#page-2")
+                assert page.locator('meta[name="viewport"]').count() == 1
+                assert page.locator("#page-2").is_visible()
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
                 assert not errors
                 browser.close()
         finally:

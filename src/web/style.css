@@ -93,12 +93,6 @@ dialog form {
   letter-spacing: -0.7px;
   font-weight: 700;
 }
-.crumb {
-  border-left: 1px solid #49414a;
-  padding-left: 23px;
-  font-size: 13px;
-  color: var(--muted);
-}
 .headerCoach {
   margin-left: auto;
   gap: 8px;
@@ -140,7 +134,8 @@ small,
   font-size: 12px;
   color: var(--muted);
 }
-aside {
+.game-library {
+  min-width: 0;
   padding: 10px 0;
 }
 .sectionHead {
@@ -404,6 +399,7 @@ output {
 #source {
   display: block;
   margin: 10px 2px;
+  overflow-wrap: anywhere;
   color: #aaa1ac;
   font-size: 11px;
 }
@@ -616,7 +612,9 @@ dialog {
   color: var(--ink);
   border-radius: 16px;
   width: min(460px, 94vw);
-  padding: 22px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: clamp(12px, 5vw, 22px);
 }
 dialog form {
   justify-content: space-between;
@@ -649,7 +647,7 @@ button[hidden],
   main {
     grid-template-columns: minmax(0, 1.6fr) minmax(255px, 1fr);
   }
-  aside {
+  .game-library {
     grid-column: 1/-1;
     display: grid;
     grid-template-columns: auto auto 1fr;
@@ -662,11 +660,13 @@ button[hidden],
   }
   #library {
     display: flex;
-    overflow: auto;
+    gap: 8px;
+    min-width: 0;
+    overflow-x: auto;
   }
   .libraryRow {
     margin: 0;
-    min-width: 170px;
+    flex: 0 0 170px;
   }
   .gameLink {
     padding: 5px;
@@ -677,9 +677,6 @@ button[hidden],
     padding: 0 14px;
     gap: 10px;
     min-height: 54px;
-  }
-  .crumb {
-    display: none;
   }
   .brand {
     font-size: 16px;
@@ -699,8 +696,8 @@ button[hidden],
   main > * {
     width: 100%;
   }
-  aside {
-    grid-template-columns: 1fr auto;
+  .game-library {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   #library {
     grid-column: 1/-1;
@@ -923,8 +920,13 @@ button[hidden],
   border-radius: 11px;
   background: #1b191f;
 }
+.review-chart-slot {
+  min-width: 0;
+  container-type: inline-size;
+}
 .review-chart {
   width: 100%;
+  height: auto;
   display: block;
   cursor: crosshair;
   touch-action: pan-y;
@@ -1052,6 +1054,25 @@ button[hidden],
   }
 }
 @media (max-width: 500px) {
+  .review-panel > .sectionHead {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .review-actions {
+    gap: 7px;
+  }
+  .review-actions button {
+    max-width: 100%;
+    text-align: left;
+  }
+  .controls > div {
+    flex: 1 0 100%;
+  }
+  .controls select,
+  .controls button {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   .review-panel h2 {
     font-size: 19px;
   }
@@ -1215,4 +1236,39 @@ button[hidden],
   .study-coaching {
     grid-row: 1;
   }
+}
+
+.study-source-page {
+  width: min(100% - 2rem, 46rem);
+  margin: clamp(16px, 5vw, 48px) auto;
+  overflow-wrap: anywhere;
+}
+
+.study-source-page a {
+  color: var(--gold);
+}
+
+.study-source-page h1 {
+  margin: 12px 0 24px;
+  font:
+    400 clamp(27px, 5vw, 42px)/1.15 Georgia,
+    serif;
+}
+
+.study-source-page section {
+  margin-bottom: 16px;
+  padding: clamp(12px, 4vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.study-source-page h2 {
+  scroll-margin-top: 12px;
+  font-size: clamp(18px, 4vw, 22px);
+}
+
+.study-source-page p {
+  margin-top: 12px;
+  line-height: 1.65;
 }

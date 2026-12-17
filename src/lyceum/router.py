@@ -204,19 +204,24 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
         if not rows:
             raise HTTPException(404, "Нет такого документа.")
         body = [
-            "<!DOCTYPE html><html lang='ru'><meta charset='utf-8'>",
+            "<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'>",
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>",
             f"<title>{html.escape(rows[0].document)}</title>",
-            "<body style='font:16px/1.5 sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem'>",
+            "<link rel='stylesheet' href='/style.css'></head><body>",
+            "<article class='study-source-page'>",
+            "<a href='/#studyDesk'>← Учебный стол</a>",
             f"<h1>{html.escape(rows[0].document)}</h1>",
         ]
         for item in rows:
             body.append(
+                f"<section aria-labelledby='{html.escape(item.anchor)}'>"
                 f"<h2 id='{html.escape(item.anchor)}'>{html.escape(item.heading)}</h2>"
             )
-            body.append(f"<p>Страница {item.number}</p>")
+            body.append(f"<small>Страница {item.number}</small>")
             for paragraph in item.text.split("\n\n"):
                 body.append(f"<p>{html.escape(paragraph)}</p>")
-        body.append("</body></html>")
+            body.append("</section>")
+        body.append("</article></body></html>")
         return "".join(body)
 
     return router

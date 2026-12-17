@@ -92,21 +92,21 @@ function comparison(moves, names) {
     }
     return table;
 }
-function renderChart(points, moments, lastPly, jump) {
+function renderChart(points, moments, lastPly, jump, chartWidth) {
     const frame = element("div", "", "review-chart-frame");
     frame.append(element("h3", "Оценка позиции"));
     const caption = element("output", "", "review-chart-value");
     caption.id = "reviewChartValue";
     frame.append(caption);
-    const chartWidth = 720;
     const chart = svg("svg", {
         viewBox: `0 0 ${chartWidth} 300`,
         class: "review-chart",
         role: "img",
         "aria-label": "График оценки Stockfish с точки зрения белых",
     });
-    const plotLeft = 78;
-    const plotRight = 702;
+    const compact = chartWidth < 450;
+    const plotLeft = compact ? 48 : 68;
+    const plotRight = chartWidth - 14;
     const zeroLineY = 135;
     const scoreHalfHeight = 91;
     const whiteMateY = 24;
@@ -156,9 +156,10 @@ function renderChart(points, moments, lastPly, jump) {
         tick((amount > 0 ? "+" : "") + amount, zeroLineY - scoreHalfHeight * ratio);
     }
     tick("Мат Ч", blackMateY);
+    const fractions = compact ? [0.5, 1] : [0.25, 0.5, 0.75, 1];
     const labels = new Set([
         0,
-        ...[0.25, 0.5, 0.75, 1].map((fraction) => Math.round(lastPly * fraction)),
+        ...fractions.map((fraction) => Math.round(lastPly * fraction)),
     ]);
     for (const ply of labels) {
         const text = svg("text", {
@@ -193,8 +194,7 @@ function renderChart(points, moments, lastPly, jump) {
             class: "review-key-dot",
         });
         const title = svg("title");
-        title.textContent =
-            point.label + " · " + labels.join(" · ");
+        title.textContent = point.label + " · " + labels.join(" · ");
         dot.append(title);
         chart.append(dot);
     }
@@ -233,9 +233,40 @@ function renderChart(points, moments, lastPly, jump) {
     chart.addEventListener("pointerleave", () => show(current));
     chart.addEventListener("click", (event) => jump(pointFromPointer(event).ply));
     slider.addEventListener("input", () => jump(points[Number(slider.value)].ply));
-    return { frame, select };
+    return { frame, chart, slider, select };
+}
+const chartObservers = new WeakMap();
+function responsiveChart(host, points, moments, lastPly, jump) {
+    const slot = element("div", "", "review-chart-slot");
+    let width = 720;
+    let selectedPly = 0;
+    let plot = renderChart(points, moments, lastPly, jump, width);
+    slot.append(plot.frame);
+    const observer = new ResizeObserver(() => {
+        const nextWidth = Math.round(plot.chart.getBoundingClientRect().width);
+        if (!nextWidth || width === nextWidth)
+            return;
+        width = nextWidth;
+        const restoreFocus = document.activeElement === plot.slider;
+        plot = renderChart(points, moments, lastPly, jump, width);
+        slot.replaceChildren(plot.frame);
+        plot.select(selectedPly);
+        if (restoreFocus)
+            plot.slider.focus({ preventScroll: true });
+    });
+    observer.observe(slot);
+    chartObservers.set(host, observer);
+    return {
+        slot,
+        select(ply) {
+            selectedPly = ply;
+            plot.select(ply);
+        },
+    };
 }
 export function renderReview(host, moves, names, moments, jump) {
+    chartObservers.get(host)?.disconnect();
+    chartObservers.delete(host);
     host.replaceChildren();
     if (!names)
         return undefined;
@@ -256,10 +287,10 @@ export function renderReview(host, moves, names, moments, jump) {
     const layout = element("div", "", "review-layout");
     const overview = element("div", "", "review-position");
     const chart = points.length
-        ? renderChart(points, moments, moves.at(-1)?.ply ?? 0, jump)
+        ? responsiveChart(host, points, moments, moves.at(-1)?.ply ?? 0, jump)
         : undefined;
     if (chart)
-        overview.append(chart.frame);
+        overview.append(chart.slot);
     const keyMoves = element("div", "", "review-key-moves");
     keyMoves.append(element("h3", "Ключевые моменты"));
     if (!Object.keys(moments).length)
