@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Учебный стол</title>
+    <link rel="stylesheet" href="/study.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">К доске</a>
+      <h1>Учебный стол</h1>
+      <p id="corpusStat">Учебник загружается</p>
+    </header>
+    <main>
+      <aside>
+        <button id="newDialog" type="button">Новый диалог</button>
+        <ul id="dialogs"></ul>
+      </aside>
+      <section>
+        <div id="log" role="log" aria-label="Диалог"></div>
+        <p id="error" role="status"></p>
+        <form id="ask">
+          <textarea id="question" rows="3" maxlength="1000" placeholder="Спроси по учебнику или скажи: запомни, что я играю Каро-Канн"></textarea>
+          <button type="submit">Спросить</button>
+        </form>
+      </section>
+      <aside>
+        <h2>Память</h2>
+        <ul id="facts"></ul>
+        <h2>Ждёт согласия</h2>
+        <ul id="pending"></ul>
+      </aside>
+    </main>
+    <script src="/study.js"></script>
+  </body>
+</html>

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from src.analyzer.review import key_moments
 from src.analyzer.stockfish import profile
 from src.chat_api import create_chat_router
+from src.lyceum.router import create_lyceum_router
 from src.parser.pgn_export import annotated_pgn
 from src.parser.pgn_parser import MAX_BYTES
 from src.rag.lesson import RagTrainer
@@ -232,6 +233,7 @@ def create_app(
             "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
         }
 
+    app.include_router(create_lyceum_router())
     app.include_router(create_chat_router(lib, trainer, material_search))
     app.mount(
         "/",
