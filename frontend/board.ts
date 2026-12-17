@@ -136,16 +136,17 @@ export function bindBoardGestures(
   board.addEventListener("pointerdown", (event) => {
     if (gesture || (event.button !== 0 && event.button !== 2)) return;
     const square = squareAt(event.clientX, event.clientY);
-    if (event.button === 0 && hasMarks()) {
-      clear();
-      onMarksChange();
-    }
+    const clearedMarks = event.button === 0 && hasMarks();
+    if (clearedMarks) clear();
     const from = square?.dataset.square;
     const piece =
       event.button === 0
         ? square?.querySelector<SVGSVGElement>(".piece")
         : null;
-    if (!from || (event.button === 0 && !piece)) return;
+    if (!from || (event.button === 0 && !piece)) {
+      if (clearedMarks) onMarksChange();
+      return;
+    }
     if (event.pointerType === "mouse") event.preventDefault();
     gesture = {
       pointer: event.pointerId,
@@ -184,6 +185,8 @@ export function bindBoardGestures(
     const { button, from, piece } = gesture;
     const to = squareAt(event.clientX, event.clientY)?.dataset.square;
     finish();
+    // Hiding the return button can scroll the page. Resolve the drop square first.
+    if (button === 0) onMarksChange();
     if (!to) return;
     if (button === 2) {
       if (from === to) {
@@ -200,7 +203,9 @@ export function bindBoardGestures(
   });
   for (const event of ["pointercancel", "lostpointercapture"]) {
     board.addEventListener(event, () => {
-      if (gesture) finish();
+      if (!gesture) return;
+      finish();
+      onMarksChange();
     });
   }
 

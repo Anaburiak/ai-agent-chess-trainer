@@ -103,16 +103,18 @@ export function bindBoardGestures(board, marksLayer, onMove, onMarksChange) {
         if (gesture || (event.button !== 0 && event.button !== 2))
             return;
         const square = squareAt(event.clientX, event.clientY);
-        if (event.button === 0 && hasMarks()) {
+        const clearedMarks = event.button === 0 && hasMarks();
+        if (clearedMarks)
             clear();
-            onMarksChange();
-        }
         const from = square?.dataset.square;
         const piece = event.button === 0
             ? square?.querySelector(".piece")
             : null;
-        if (!from || (event.button === 0 && !piece))
+        if (!from || (event.button === 0 && !piece)) {
+            if (clearedMarks)
+                onMarksChange();
             return;
+        }
         if (event.pointerType === "mouse")
             event.preventDefault();
         gesture = {
@@ -154,6 +156,8 @@ export function bindBoardGestures(board, marksLayer, onMove, onMarksChange) {
         const { button, from, piece } = gesture;
         const to = squareAt(event.clientX, event.clientY)?.dataset.square;
         finish();
+        if (button === 0)
+            onMarksChange();
         if (!to)
             return;
         if (button === 2) {
@@ -175,8 +179,10 @@ export function bindBoardGestures(board, marksLayer, onMove, onMarksChange) {
     });
     for (const event of ["pointercancel", "lostpointercapture"]) {
         board.addEventListener(event, () => {
-            if (gesture)
-                finish();
+            if (!gesture)
+                return;
+            finish();
+            onMarksChange();
         });
     }
     return {

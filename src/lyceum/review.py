@@ -55,14 +55,22 @@ def habit_for(row: dict) -> str | None:
     return None
 
 
+def is_review_mistake(row: dict, color: str) -> bool:
+    if row["color"] != color:
+        return False
+    if row.get("best_move_san") == row["san"]:
+        # Independent searches can change the evaluation even when the player chose
+        # the engine's first move. That alone does not establish a mistake.
+        return False
+    return row.get("quality") in {"inaccuracy", "mistake", "blunder", "miss"}
+
+
 def turning_points(rows: list[dict], color: str) -> list[int]:
-    key = key_moments(rows)
-    habits = {row["ply"]: habit_for(row) for row in rows}
+    mistakes = [row for row in rows if is_review_mistake(row, color)]
     ranked = sorted(
-        rows,
+        mistakes,
         key=lambda row: (
-            row["ply"] in key,
-            row["color"] == color and habits.get(row["ply"]) is not None,
+            row["classification"] in {"Допущен мат", "Пропущенный мат"},
             row["cpl"] or 0,
         ),
         reverse=True,
@@ -73,21 +81,23 @@ def turning_points(rows: list[dict], color: str) -> list[int]:
 def study_review(rows: list[dict], color: str, *, plies=None, related=()) -> dict:
     key = key_moments(rows)
     habits = {row["ply"]: habit_for(row) for row in rows}
-    selected = {row["ply"]: habits[row["ply"]] for row in rows if row["color"] == color}
+    selected = {
+        row["ply"]: habits[row["ply"]] for row in rows if is_review_mistake(row, color)
+    }
     counts = Counter(code for code in selected.values() if code)
     games_by_habit = Counter(counts.keys())
     for _, old_side, old_rows in related:
         old_counts = Counter(
             code
             for row in old_rows
-            if row["color"] == old_side and (code := habit_for(row))
+            if is_review_mistake(row, old_side) and (code := habit_for(row))
         )
         counts.update(old_counts)
         games_by_habit.update(old_counts.keys())
     wanted = set(turning_points(rows, color) if plies is None else plies)
     moments = []
     for row in rows:
-        if row["ply"] not in wanted:
+        if row["ply"] not in wanted or not is_review_mistake(row, color):
             continue
         habit = HABITS.get(habits.get(row["ply"]), DEFAULT)
         hit = next(iter(search(habit.query, limit=1)), None)
@@ -106,6 +116,7 @@ def study_review(rows: list[dict], color: str, *, plies=None, related=()) -> dic
             }
         )
     return {
+        "side": color,
         "moments": moments,
         "habits": [
             {

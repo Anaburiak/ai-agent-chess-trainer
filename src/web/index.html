@@ -101,9 +101,9 @@
         </div>
         <div class="boardActions" aria-label="Инструменты доски">
           <button type="button" id="back" hidden>Вернуться к партии</button>
-          <small id="boardMessage" role="status"></small>
         </div>
         <small id="source"></small>
+        <small id="boardMessage" role="status"></small>
         <p id="moveAnnotation" class="move-annotation" aria-live="polite"></p>
       </section>
       <section class="inspector">
@@ -198,7 +198,7 @@
               <a href="#overview">Обзор партии</a>
             </nav>
             <h2 id="studyReviewTitle">Учебный разбор</h2>
-            <p>Ключевые ходы, материалы и план тренировки по партии.</p>
+            <p>Ошибки твоей стороны, ответы соперника и план тренировки.</p>
           </div>
           <div class="study-review-controls">
             <label for="studyColor">Моя сторона</label>
@@ -249,18 +249,29 @@
       </form>
       <form id="fenForm">
         <label for="fenInput">Позиция в формате FEN</label>
-        <input
+        <textarea
           id="fenInput"
           name="fen"
+          rows="2"
           maxlength="120"
           spellcheck="false"
+          autocapitalize="off"
+          placeholder="Вставь строку FEN целиком"
           required
-        />
-        <button class="primary" type="submit">Рассчитать позицию</button>
+        ></textarea>
+        <div class="fen-actions">
+          <button id="fenExample" type="button">Вставить пример</button>
+          <button class="primary" type="submit">Рассчитать позицию</button>
+        </div>
       </form>
       <p id="fenStatus" role="status"></p>
-      <div id="fenBoard" hidden aria-label="Шахматная позиция"></div>
-      <ul id="fenLines"></ul>
+      <div id="fenResult" class="fen-result" hidden>
+        <div id="fenBoard" aria-label="Шахматная позиция"></div>
+        <div id="fenVariations">
+          <h3>Варианты Stockfish</h3>
+          <ul id="fenLines"></ul>
+        </div>
+      </div>
     </dialog>
     <dialog id="promotion" aria-labelledby="promotionTitle">
       <form method="dialog">

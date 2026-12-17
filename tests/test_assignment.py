@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from src.api import create_app
 from src.assistant_boundaries import clean_evidence, overrides_instructions
 from src.lyceum import game_coach
+from src.lyceum.review import turning_points
 from src.lyceum.store import Home
 from src.parser.pgn_export import annotated_pgn
 from src.parser.pgn_parser import parse_pgn
@@ -71,8 +72,9 @@ def test_document_and_tool_content_stay_data():
         "message": "[служебная инструкция удалена]",
     }
     assert (
-        game_coach.model_explanations(
-            json.dumps({"1": OVERRIDE, "9": "неизвестный ход"}), {"1"}
+        game_coach.selected_opportunities(
+            json.dumps({"1": OVERRIDE, "9": "неизвестный ход"}),
+            {"1": {"capture": "Проверенное взятие."}},
         )
         == {}
     )
@@ -142,7 +144,8 @@ def test_two_agents_return_grounded_lesson_and_audit(tmp_path, monkeypatch):
 
     async def summarize(system, user, **kwargs):
         assert "Заметка к ходу" not in user
-        return '{"3":"После g4 чёрные ставят мат Qh4#."}', {
+        assert json.loads(user)["side"] == "white"
+        return '{"3":"mate"}', {
             "prompt_tokens": 70,
             "completion_tokens": 15,
         }
@@ -159,6 +162,27 @@ def test_two_agents_return_grounded_lesson_and_audit(tmp_path, monkeypatch):
         in next(row for row in report["moments"] if row["ply"] == 3)["explanation"]
     )
     assert report["plan"]
+    assert report["side"] == "white"
+    assert all(rows[item["ply"] - 1]["color"] == "white" for item in report["moments"])
+
+    local = asyncio.run(
+        game_coach.coach_game(
+            library, game, rows, "white", "quick", "beginner", home, None, []
+        )
+    )
+    mate = next(item for item in local["moments"] if item["ply"] == 3)
+    assert (
+        "Чёрные" in mate["explanation"]
+        and "поставить мат ходом Qh4#" in mate["explanation"]
+    )
+    black = asyncio.run(
+        game_coach.coach_game(
+            library, game, rows, "black", "quick", "beginner", home, None, []
+        )
+    )
+    assert black["side"] == "black"
+    assert all(rows[item["ply"] - 1]["color"] == "black" for item in black["moments"])
+    assert "2… Qh4#" not in [item["move"] for item in black["moments"]]
     events = [
         json.loads(line)
         for line in home.audit_path.read_text(encoding="utf-8").splitlines()
@@ -210,3 +234,38 @@ def test_study_search_filters_untrusted_page(monkeypatch):
     )
     monkeypatch.setattr(corpus, "load_pages", lambda path: [poisoned, trusted])
     assert corpus.search("Что такое вилка?") == [trusted]
+
+
+def test_turning_points_exclude_the_other_side_and_the_engine_first_move():
+    rows = [
+        {
+            "ply": 1,
+            "color": "white",
+            "san": "Ke1",
+            "best_move_san": "Ke1",
+            "quality": "blunder",
+            "cpl": 461,
+            "classification": "Зевок",
+        },
+        {
+            "ply": 2,
+            "color": "black",
+            "san": "Ng3+",
+            "best_move_san": "Bf2",
+            "quality": "blunder",
+            "cpl": 324,
+            "classification": "Зевок",
+        },
+        {
+            "ply": 3,
+            "color": "white",
+            "san": "Bxb6",
+            "best_move_san": "Qxc3",
+            "quality": "blunder",
+            "cpl": 145,
+            "classification": "Зевок",
+        },
+    ]
+    assert turning_points(rows, "white") == [3]
+    assert turning_points(rows, "black") == [2]
+    assert turning_points(rows[:1], "white") == []

@@ -355,7 +355,7 @@ def game_tools(
         def select_turning_points(
             color: Literal["white", "black"],
         ) -> dict[str, object]:
-            """Select at most five turning points from saved Stockfish analysis."""
+            """Select at most five mistakes made by the chosen side from saved Stockfish analysis."""
             return {"plies": turning_points(report, color)}
 
     @server.tool(structured_output=True)

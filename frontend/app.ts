@@ -1124,6 +1124,7 @@ reportAsyncErrors(async () => {
 })();
 
 type StudyReview = {
+  side: "white" | "black";
   moments: {
     ply: number;
     move: string;
@@ -1167,7 +1168,16 @@ function renderStudyReview(
   view.className = "study-review-layout";
   const timeline = document.createElement("section");
   timeline.className = "study-timeline";
-  timeline.append(studyText("h3", "Ключевые ходы"));
+  const sideName = review.side === "black" ? "чёрных" : "белых";
+  timeline.append(studyText("h3", `Ошибки ${sideName}`));
+  if (!review.moments.length) {
+    timeline.append(
+      studyText(
+        "p",
+        `В этом анализе Stockfish не отметил ошибок ${sideName}, требующих разбора.`,
+      ),
+    );
+  }
   const coaching = document.createElement("div");
   coaching.className = "study-coaching";
   view.append(timeline, coaching);
@@ -1190,10 +1200,20 @@ function renderStudyReview(
       header.append(loss);
     }
     card.append(header);
+    if (moment.explanation) card.append(studyText("p", moment.explanation));
+    const evidence = document.createElement(
+      moment.explanation ? "details" : "div",
+    );
+    evidence.className = "study-engine-details";
+    if (moment.explanation) {
+      const summary = document.createElement("summary");
+      summary.textContent = "Показать варианты Stockfish";
+      evidence.append(summary);
+    }
     if (moment.best) {
       const line = studyText("p", `Выбор Stockfish · ${moment.line.join(" ")}`);
       line.className = "study-engine-line";
-      card.append(line);
+      evidence.append(line);
     }
     if (moment.reply.length) {
       const reply = studyText(
@@ -1201,9 +1221,9 @@ function renderStudyReview(
         `Ответ соперника · ${moment.reply.join(" ")}`,
       );
       reply.className = "study-engine-line";
-      card.append(reply);
+      evidence.append(reply);
     }
-    if (moment.explanation) card.append(studyText("p", moment.explanation));
+    if (moment.best || moment.reply.length) card.append(evidence);
     card.append(studyText("p", moment.practice));
     if (moment.source) {
       const link = document.createElement("a");
@@ -1399,17 +1419,43 @@ elementById("studyColor").onchange = () => void loadStudyReview();
 
 const fenDialog = elementById<HTMLDialogElement>("fenDialog");
 const fenForm = elementById<HTMLFormElement>("fenForm");
-elementById("openFen").onclick = () => fenDialog.showModal();
+const fenInput = elementById<HTMLTextAreaElement>("fenInput");
+const fenExample = elementById<HTMLButtonElement>("fenExample");
+const fenStatus = elementById("fenStatus");
+const fenResult = elementById("fenResult");
+const exampleFen =
+  "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
+
+function clearFenResult() {
+  fenResult.hidden = true;
+  fenStatus.textContent = "";
+  fenStatus.removeAttribute("data-error");
+  fenInput.removeAttribute("aria-invalid");
+}
+
+elementById("openFen").onclick = () => {
+  fenDialog.showModal();
+  fenInput.focus();
+};
+fenInput.oninput = clearFenResult;
+fenExample.onclick = () => {
+  fenInput.value = exampleFen;
+  clearFenResult();
+  fenInput.focus();
+};
 fenForm.onsubmit = async (event) => {
   event.preventDefault();
-  const status = elementById("fenStatus");
   const board = elementById("fenBoard");
   const lines = elementById("fenLines");
-  const submit = fenForm.querySelector<HTMLButtonElement>("button")!;
+  const submit = fenForm.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  )!;
+  clearFenResult();
   submit.disabled = true;
-  board.hidden = true;
+  fenInput.readOnly = true;
+  fenExample.disabled = true;
   lines.replaceChildren();
-  status.textContent = "Stockfish анализирует позицию…";
+  fenStatus.textContent = "Stockfish анализирует позицию…";
   try {
     const result = await request<Position & { fen: string; side: string }>(
       "/api/position/analysis",
@@ -1417,7 +1463,7 @@ fenForm.onsubmit = async (event) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fen: elementById<HTMLInputElement>("fenInput").value,
+          fen: fenInput.value,
           mode: selectedAnalysisMode(),
         }),
       },
@@ -1430,8 +1476,8 @@ fenForm.onsubmit = async (event) => {
         return cell;
       }),
     );
-    board.hidden = false;
-    status.textContent = result.terminal
+    fenResult.hidden = false;
+    fenStatus.textContent = result.terminal
       ? `Позиция завершена · ${displayScore(result.lines[0]?.white)}`
       : `${result.side === "white" ? "Ход белых" : "Ход чёрных"} · ${displayScore(result.lines[0]?.white)}`;
     for (const line of result.lines.filter(
@@ -1441,9 +1487,16 @@ fenForm.onsubmit = async (event) => {
       item.textContent = `${displayScore(line.white)} · ${line.pv_san.slice(0, 6).join(" ")}`;
       lines.append(item);
     }
+    elementById("fenVariations").hidden = !lines.childElementCount;
   } catch (error) {
-    status.textContent = String(error);
+    fenStatus.dataset.error = "true";
+    if (error instanceof Error && "status" in error && error.status === 400)
+      fenInput.setAttribute("aria-invalid", "true");
+    fenStatus.textContent =
+      error instanceof Error ? error.message : "Не удалось рассчитать позицию.";
   } finally {
     submit.disabled = false;
+    fenInput.readOnly = false;
+    fenExample.disabled = false;
   }
 };

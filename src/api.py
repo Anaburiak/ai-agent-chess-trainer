@@ -122,7 +122,26 @@ def create_app(
 
     @app.post("/api/position/analysis")
     def analyze_position(body: PositionRequest):
-        board = parse_board(body.fen.strip())
+        fields = body.fen.split()
+        if len(fields) != 6:
+            raise ValueError(
+                "Вставь строку FEN целиком. В ней должно быть шесть полей."
+            )
+        try:
+            board = chess.Board(" ".join(fields))
+        except ValueError:
+            raise ValueError(
+                "Не удалось прочитать FEN. Проверь запись или вставь пример."
+            ) from None
+        for color, name in ((chess.WHITE, "белых"), (chess.BLACK, "чёрных")):
+            if len(board.pieces(chess.PAWN, color)) > 8:
+                raise ValueError(
+                    f"В позиции больше восьми пешек у {name}. Проверь расстановку."
+                )
+        if not board.is_valid():
+            raise ValueError(
+                "Расстановка недопустима. Проверь королей, очередь хода и права на рокировку."
+            )
         return {
             "fen": board.fen(),
             "side": chess.COLOR_NAMES[board.turn],

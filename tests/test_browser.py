@@ -105,13 +105,20 @@ def test_browser_workflow(tmp_path):
                 assert page.locator("#counter").inner_text() == "1 / 82"
 
                 circle = page.locator('#drawnMarks circle[data-circle="f3"]')
+                source = page.locator("#source")
+                original_source_y = source.bounding_box()["y"]
+                assert page.locator(".boardActions").is_hidden()
                 knight.click(button="right")
                 assert circle.count() == 1
                 assert circle.get_attribute("cx") == "5.5"
                 assert circle.get_attribute("cy") == "5.5"
                 assert page.locator("#back").is_visible()
+                assert source.bounding_box()["y"] > original_source_y
                 knight.click(button="right")
                 assert circle.count() == 0
+                assert source.bounding_box()["y"] == pytest.approx(
+                    original_source_y, abs=1
+                )
 
                 empty_square = page.locator('#board [data-square="h4"]')
                 empty_circle = page.locator('#drawnMarks circle[data-circle="h4"]')
@@ -426,6 +433,32 @@ def test_browser_workflow(tmp_path):
                 modal = page.locator("#dialog")
                 assert modal.is_visible()
                 assert modal.bounding_box()["height"] <= 420
+                page.keyboard.press("Escape")
+
+                page.locator("#openFen").click()
+                fen_dialog = page.locator("#fenDialog")
+                field = fen_dialog.locator("#fenInput")
+                fen_dialog.locator("#fenExample").click()
+                correct_fen = field.input_value()
+                assert field.bounding_box()["width"] == pytest.approx(
+                    fen_dialog.locator("#fenForm").bounding_box()["width"], abs=1
+                )
+                field.fill(correct_fen.replace("PPPPP2P", "PPPPPP1P"))
+                fen_dialog.locator('button[type="submit"].primary').click()
+                fen_dialog.locator("#fenStatus").filter(
+                    has_text="больше восьми пешек"
+                ).wait_for()
+                assert field.get_attribute("aria-invalid") == "true"
+                try:
+                    engine_binary()
+                except RuntimeError:
+                    pass
+                else:
+                    fen_dialog.locator("#fenExample").click()
+                    fen_dialog.locator('button[type="submit"].primary').click()
+                    fen_dialog.locator("#fenLines").filter(has_text="Qh4#").wait_for()
+                    assert fen_dialog.locator("#fenBoard > div").count() == 64
+                    assert field.get_attribute("aria-invalid") is None
                 page.keyboard.press("Escape")
 
                 page.locator("[data-workspace-study]").click()
