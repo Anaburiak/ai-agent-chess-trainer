@@ -1,37 +1,96 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Учебный стол</title>
+    <title>Учебный стол · AI Chess Trainer</title>
+    <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/study.css" />
   </head>
   <body>
-    <header>
-      <a href="/">К доске</a>
-      <h1>Учебный стол</h1>
-      <p id="corpusStat">Учебник загружается</p>
-    </header>
-    <main>
-      <aside>
-        <button id="newDialog" type="button">Новый диалог</button>
-        <ul id="dialogs"></ul>
-      </aside>
-      <section>
-        <div id="log" role="log" aria-label="Диалог"></div>
-        <p id="error" role="status"></p>
-        <form id="ask">
-          <textarea id="question" rows="3" maxlength="1000" placeholder="Спроси по учебнику или скажи: запомни, что я играю Каро-Канн"></textarea>
-          <button type="submit">Спросить</button>
-        </form>
-      </section>
-      <aside>
-        <h2>Память</h2>
-        <ul id="facts"></ul>
-        <h2>Ждёт согласия</h2>
-        <ul id="pending"></ul>
-      </aside>
-    </main>
-    <script src="/study.js"></script>
+    <section class="study-desk" id="studyDesk" aria-labelledby="studyDeskTitle">
+      <div class="study-desk-hero">
+        <div>
+          <a class="study-back" href="/#game">← К партии</a>
+          <h1 id="studyDeskTitle" tabindex="-1">Учебный стол</h1>
+          <p>
+            Спроси Рока о шахматной теории или сохрани заметку для следующих
+            партий.
+          </p>
+          <p class="study-corpus" id="studyCorpusStat"></p>
+        </div>
+        <img src="/coach.svg" alt="" />
+      </div>
+      <div class="study-desk-grid">
+        <aside
+          class="study-desk-panel study-dialogs"
+          aria-labelledby="studyDialogsTitle"
+        >
+          <h2 id="studyDialogsTitle">Диалоги</h2>
+          <button class="primary" id="studyNewDialog" type="button">
+            ＋ Новый диалог
+          </button>
+          <ul class="study-list" id="studyDialogs"></ul>
+        </aside>
+        <section
+          class="study-desk-panel study-chat"
+          aria-labelledby="studyChatTitle"
+        >
+          <div class="study-chat-heading">
+            <img src="/coach.svg" alt="" />
+            <div class="study-chat-label">
+              <h2 id="studyChatTitle">Рок</h2>
+              <p id="studyActiveTitle" hidden></p>
+            </div>
+            <div id="studyDialogActions" class="study-dialog-actions" hidden>
+              <button id="studyRenameDialog" type="button">
+                Переименовать
+              </button>
+              <button id="studyDeleteDialog" class="study-delete" type="button">
+                Удалить диалог
+              </button>
+            </div>
+          </div>
+          <form id="studyRenameForm" class="study-rename-form" hidden>
+            <label for="studyDialogTitleInput">Название диалога</label>
+            <input
+              id="studyDialogTitleInput"
+              type="text"
+              maxlength="80"
+              required
+            />
+            <button type="submit" class="primary">Сохранить</button>
+            <button id="studyCancelRename" type="button">Отмена</button>
+          </form>
+          <div id="studyLog" role="log" aria-label="Диалог"></div>
+          <form id="studyAsk">
+            <label for="studyQuestion">Вопрос Року</label>
+            <textarea
+              id="studyQuestion"
+              rows="2"
+              maxlength="1000"
+              placeholder="Например, что такое оппозиция?"
+            ></textarea>
+            <button type="submit" class="primary">Спросить</button>
+          </form>
+        </section>
+        <aside
+          class="study-desk-panel study-memory"
+          aria-labelledby="studyMemoryTitle"
+        >
+          <h2 id="studyMemoryTitle">Память</h2>
+          <p class="study-empty" id="studyMemoryEmpty">
+            Здесь будут подтверждённые заметки.
+          </p>
+          <ul class="study-list" id="studyFacts"></ul>
+          <section id="studyPendingSection" hidden>
+            <h3>Ждёт согласия</h3>
+            <ul class="study-list" id="studyPending"></ul>
+          </section>
+        </aside>
+      </div>
+      <p class="study-desk-error" id="studyDeskError" role="status"></p>
+    </section>
+    <script type="module" src="/study.js"></script>
   </body>
 </html>

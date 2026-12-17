@@ -15,11 +15,14 @@ from pydantic import BaseModel, Field
 from src.analyzer.review import key_moments
 from src.analyzer.stockfish import profile
 from src.chat_api import create_chat_router
+from src.lyceum.memory import facts, propose
+from src.lyceum.review import remembered_habits, study_review
 from src.lyceum.router import create_lyceum_router
+from src.lyceum.store import Home
 from src.parser.pgn_export import annotated_pgn
 from src.parser.pgn_parser import MAX_BYTES
 from src.rag.lesson import RagTrainer
-from src.rag.search import KNOWLEDGE_DIR, WikibooksSearch
+from src.rag.search import KNOWLEDGE_DIR, StudySearch, WikibooksSearch
 from src.service import Library, parse_board
 from src.trainer import Trainer, evidence
 from src.yandex_trainer import configured_trainer
@@ -45,13 +48,19 @@ class Question(BaseModel):
     question: str = Field(default="", max_length=1000)
 
 
+class StudyHabit(BaseModel):
+    code: str = Field(max_length=32)
+
+
 def create_app(
     path=None,
     trainer: Trainer | None = None,
     material_search=None,
     *,
     lesson_trainer: Trainer | None = None,
+    study_home: Home | None = None,
 ):
+    study_home = study_home if study_home is not None else Home()
     coach_trainer = lesson_trainer if lesson_trainer is not None else trainer
     lock = threading.RLock()
     active = {}
@@ -233,7 +242,35 @@ def create_app(
             "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
         }
 
-    app.include_router(create_lyceum_router())
+    def learning_report(id, mode, color):
+        lib().get(id)
+        rows = lib().analyzed(id, mode)
+        if not rows:
+            raise HTTPException(409, "Сначала выполните анализ партии")
+        return study_review(rows, color)
+
+    @app.get("/api/games/{id}/study-review")
+    def game_study(id: UUID, color: Literal["white", "black"], mode: Mode = "quick"):
+        report = learning_report(id, mode, color)
+        report["remembered"] = remembered_habits(facts(study_home))
+        return report
+
+    @app.post("/api/games/{id}/study-review")
+    def remember_habit(
+        id: UUID,
+        body: StudyHabit,
+        color: Literal["white", "black"],
+        mode: Mode = "quick",
+    ):
+        report = learning_report(id, mode, color)
+        habit = next(
+            (row for row in report["habits"] if row["code"] == body.code), None
+        )
+        if habit is None:
+            raise HTTPException(404, "В анализе нет такой повторяющейся ошибки")
+        return propose(study_home, "remember", habit["text"], habit=habit["code"])
+
+    app.include_router(create_lyceum_router(study_home))
     app.include_router(create_chat_router(lib, trainer, material_search))
     app.mount(
         "/",
@@ -248,7 +285,7 @@ def configured_app():
     search = WikibooksSearch(KNOWLEDGE_DIR)
     return create_app(
         trainer=trainer,
-        material_search=search,
+        material_search=StudySearch(search),
         lesson_trainer=RagTrainer(search, KNOWLEDGE_DIR, classifier=trainer),
     )
 

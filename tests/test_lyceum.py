@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from src.lyceum.agents import run_pair
 from src.lyceum.corpus import documents, load_pages, search
+from src.lyceum.dialogs import append_turn
 from src.lyceum.memory import facts
 from src.lyceum.router import create_lyceum_router
 from src.lyceum.store import Home, redact
@@ -35,7 +36,9 @@ def test_search_cites_a_section_or_says_nothing():
 def test_memory_is_written_only_after_consent(tmp_path, monkeypatch):
     monkeypatch.setattr("src.lyceum.agents.configured_trainer", lambda: None)
     home = Home(tmp_path)
-    dialog = __import__("src.lyceum.dialogs", fromlist=["create_dialog"]).create_dialog(home)
+    dialog = __import__("src.lyceum.dialogs", fromlist=["create_dialog"]).create_dialog(
+        home
+    )
     result = asyncio.run(run_pair(home, dialog["id"], "Запомни, что я играю Каро-Канн"))
     assert facts(home) == []
     assert result["pending"]["kind"] == "remember"
@@ -123,3 +126,75 @@ def test_audit_hides_secrets(tmp_path, monkeypatch):
     assert "librarian" in log and "archivist" in log
     assert '"prompt_tokens"' in log
     assert redact("api_key: AQVN-secret-value") != "api_key: AQVN-secret-value"
+
+
+def test_study_answer_explains_the_topic_and_keeps_links_separate(
+    tmp_path, monkeypatch
+):
+    async def summarize(system, user):
+        return "Оппозиция помогает выиграть ключевое поле королём.", {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+        }
+
+    monkeypatch.setattr("src.lyceum.agents.complete", summarize)
+    app = FastAPI()
+    home = Home(tmp_path)
+    app.include_router(create_lyceum_router(home))
+    client = TestClient(app)
+    dialog = client.post("/api/study/dialogs").json()
+    path = f"/api/study/dialogs/{dialog['id']}"
+    turn = client.post(path + "/ask", json={"question": "Что такое оппозиция?"}).json()
+    assert turn["answer"] == "Оппозиция помогает выиграть ключевое поле королём."
+    assert turn["sources"][0]["url"] == "/api/study/page/ending#page-2"
+
+    append_turn(
+        home,
+        dialog["id"],
+        {
+            "question": "Что такое оппозиция?",
+            "answer": "По учебнику.\nСтарый служебный шаблон",
+            "sources": turn["sources"],
+        },
+    )
+    restored = client.get(path).json()["messages"][-1]
+    assert "Оппозиция" in restored["answer"]
+    assert "/api/" not in restored["answer"]
+    assert restored["sources"] == turn["sources"]
+
+
+def test_rename_and_delete_dialog(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.lyceum.agents.configured_trainer", lambda: None)
+    home = Home(tmp_path)
+    app = FastAPI()
+    app.include_router(create_lyceum_router(home))
+    with TestClient(app) as client:
+        first = client.post("/api/study/dialogs").json()
+        second = client.post("/api/study/dialogs").json()
+        path = f"/api/study/dialogs/{first['id']}"
+        assert client.patch(path, json={"title": "   "}).status_code == 400
+        assert client.patch(path, json={"title": "x" * 81}).status_code == 422
+        assert client.patch(path, json={"title": "Новый диалог"}).status_code == 200
+        assert (
+            client.post(
+                path + "/ask", json={"question": "Что такое вилка?"}
+            ).status_code
+            == 200
+        )
+        assert client.get(path).json()["title"] == "Новый диалог"
+        assert (
+            client.patch(path, json={"title": "  Разбор   тактики  "}).json()["title"]
+            == "Разбор тактики"
+        )
+        assert client.delete(path).status_code == 403
+        assert client.get(path).json()["messages"]
+        assert (home.exchange / first["id"] / "coach.md").is_file()
+
+    restarted = FastAPI()
+    restarted.include_router(create_lyceum_router(Home(tmp_path)))
+    with TestClient(restarted) as client:
+        assert client.get(path).json()["title"] == "Разбор тактики"
+        assert client.delete(path, params={"confirmed": True}).status_code == 200
+        assert client.get(path).status_code == 404
+        assert client.get(f"/api/study/dialogs/{second['id']}").status_code == 200
+        assert not (home.exchange / first["id"]).exists()

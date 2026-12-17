@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from src.lyceum.corpus import search as search_study
 from src.rag.retrieve import Hit, KnowledgeIndex, load_knowledge, question_topics
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "data" / "knowledge"
@@ -51,8 +52,12 @@ def source_links(results: list[dict[str, str]]) -> list[dict[str, str]]:
             address = urlsplit(url)
         except ValueError:
             continue
-        if address.scheme == "https" and address.hostname and address.username is None:
-            title = result.get("title") or result.get("source") or address.hostname
+        external = (
+            address.scheme == "https" and address.hostname and address.username is None
+        )
+        local = re.fullmatch(r"/api/study/page/[a-z0-9_-]+#page-[1-9][0-9]*", url)
+        if external or local:
+            title = result.get("title") or result.get("source") or "Учебник"
             links[url] = {"title": title, "url": url}
     return list(links.values())[:3]
 
@@ -79,3 +84,28 @@ class WikibooksSearch:
                 }
             )
         return results
+
+
+class StudySearch:
+    """Combine the original citations with results from the new textbook."""
+
+    def __init__(self, wikibooks: WikibooksSearch) -> None:
+        self.wikibooks = wikibooks
+
+    def search(self, query: str, limit: int = 3) -> list[dict[str, str]]:
+        original = self.wikibooks.search(query, limit)
+        pages = search_study(query, limit)
+        if not pages:
+            return original
+        extra = [
+            {
+                "chunk_id": f"{page.slug}#{page.anchor}",
+                "title": f"{page.document}. {page.heading}",
+                "topic": page.slug,
+                "source": "Учебный стол",
+                "url": page.url,
+                "text": page.text[:700],
+            }
+            for page in pages
+        ]
+        return [*original[: max(0, limit - 1)], *extra][:limit]

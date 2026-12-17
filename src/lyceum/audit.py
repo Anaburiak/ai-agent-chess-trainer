@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from src.lyceum.store import Home, redact
 
@@ -21,7 +21,7 @@ def record(
 ) -> None:
     home.ensure()
     row = {
-        "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "agent": agent,
         "event": event,
         "status": status,

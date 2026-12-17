@@ -511,6 +511,10 @@ function renderHistory() {
   const analysisReady = displayedMoves.some((move) => move.before);
   elementById("export").hidden = !analysisReady;
   elementById("exportPgn").hidden = !analysisReady;
+  elementById("studyReview").hidden = !analysisReady;
+  elementById("studyReviewLink").hidden = !analysisReady;
+  elementById("studyReviewOverviewLink").hidden = !analysisReady;
+  elementById("studyReviewResult").replaceChildren();
   selectReviewPly = renderReview(
     elementById("stats"),
     displayedMoves,
@@ -724,6 +728,7 @@ elementById("back").onclick = () => {
 document.onkeydown = (e) => {
   if (
     dialog.open ||
+    elementById("gameWorkspace").hidden ||
     elementById<HTMLDialogElement>("promotion").open ||
     ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName)
   )
@@ -1088,3 +1093,217 @@ reportAsyncErrors(async () => {
     .connected;
   await loadGameLibrary();
 })();
+
+type StudyReview = {
+  moments: {
+    ply: number;
+    move: string;
+    reason: string;
+    cpl: number | null;
+    best: string | null;
+    line: string[];
+    reply: string[];
+    practice: string;
+    source: { title: string; url: string } | null;
+  }[];
+  habits: { code: string; text: string; practice: string; plies: number[] }[];
+  remembered: { id: string; habit: string; text: string; practice: string }[];
+};
+
+function studyText(tag: "p" | "h3" | "h4", text: string) {
+  const block = document.createElement(tag);
+  block.textContent = text;
+  return block;
+}
+
+function renderStudyReview(
+  view: HTMLElement,
+  review: StudyReview,
+  url: string,
+  refresh: () => void,
+) {
+  view.replaceChildren();
+  view.className = "study-review-layout";
+  const timeline = document.createElement("section");
+  timeline.className = "study-timeline";
+  timeline.append(studyText("h3", "Ключевые ходы"));
+  const coaching = document.createElement("div");
+  coaching.className = "study-coaching";
+  view.append(timeline, coaching);
+
+  for (const moment of review.moments) {
+    const card = document.createElement("article");
+    card.className = "study-moment";
+    const header = document.createElement("div");
+    header.className = "study-moment-header";
+    const goToMove = createButton(moment.move, () => {
+      jumpToGamePly(moment.ply);
+      elementById("gameBoard").scrollIntoView({ block: "start" });
+    });
+    goToMove.title = "Показать ход на доске";
+    header.append(goToMove, studyText("p", moment.reason));
+    if (moment.cpl !== null && moment.cpl > 0) {
+      const loss = studyText("p", `−${moment.cpl} cp`);
+      loss.className = "study-loss";
+      loss.title = "Потеря оценки";
+      header.append(loss);
+    }
+    card.append(header);
+    if (moment.best) {
+      const line = studyText("p", `Выбор Stockfish · ${moment.line.join(" ")}`);
+      line.className = "study-engine-line";
+      card.append(line);
+    }
+    if (moment.reply.length) {
+      const reply = studyText(
+        "p",
+        `Ответ соперника · ${moment.reply.join(" ")}`,
+      );
+      reply.className = "study-engine-line";
+      card.append(reply);
+    }
+    card.append(studyText("p", moment.practice));
+    if (moment.source) {
+      const link = document.createElement("a");
+      link.href = moment.source.url;
+      link.textContent = moment.source.title;
+      link.className = "study-source";
+      card.append(link);
+    }
+    timeline.append(card);
+  }
+
+  const practice = document.createElement("section");
+  practice.className = "study-notebook";
+  practice.append(studyText("h3", "Что повторить"));
+  coaching.append(practice);
+  if (!review.habits.length)
+    practice.append(
+      studyText(
+        "p",
+        "В этой партии у выбранной стороны нет повторов проверяемых ошибок.",
+      ),
+    );
+  for (const habit of review.habits) {
+    const card = document.createElement("article");
+    const moves = habit.plies.map(
+      (ply) => displayedMoves[ply - 1]?.san ?? String(ply),
+    );
+    card.append(
+      studyText("h4", habit.text),
+      studyText("p", moves.join(", ")),
+      studyText("p", habit.practice),
+    );
+    if (!review.remembered.some((fact) => fact.habit === habit.code)) {
+      const action = document.createElement("div");
+      const status = studyText("p", "");
+      const remember = createButton("Предложить запись в память", async () => {
+        remember.disabled = true;
+        try {
+          const pending = await request<{ id: string }>(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: habit.code }),
+          });
+          const decide = async (accept: boolean) => {
+            action
+              .querySelectorAll("button")
+              .forEach((button) => (button.disabled = true));
+            try {
+              await request(`/api/study/actions/${pending.id}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ accept }),
+              });
+              if (action.isConnected) refresh();
+            } catch (error) {
+              status.textContent = String(error);
+              action
+                .querySelectorAll("button")
+                .forEach((button) => (button.disabled = false));
+            }
+          };
+          action.replaceChildren(
+            studyText("p", `Сохранить «${habit.text}» для следующих партий?`),
+            createButton("Сохранить", () => void decide(true)),
+            createButton("Отклонить", () => void decide(false)),
+            status,
+          );
+        } catch (error) {
+          status.textContent = String(error);
+          remember.disabled = false;
+        }
+      });
+      action.append(remember, status);
+      card.append(action);
+    }
+    practice.append(card);
+  }
+
+  const memory = document.createElement("section");
+  memory.className = "study-notebook";
+  memory.append(studyText("h3", "Память об ошибках"));
+  coaching.append(memory);
+  if (!review.remembered.length) {
+    memory.append(
+      studyText(
+        "p",
+        "Здесь появятся ошибки, которые ты сохранишь для следующих партий.",
+      ),
+    );
+  }
+  for (const fact of review.remembered) {
+    const card = document.createElement("article");
+    const status = studyText("p", "");
+    status.setAttribute("role", "status");
+    const remove = createButton("Удалить", async () => {
+      if (!confirm(`Удалить из памяти «${fact.text}»?`)) return;
+      remove.disabled = true;
+      try {
+        await request(
+          `/api/study/memory/${encodeURIComponent(fact.id)}?confirmed=true`,
+          {
+            method: "DELETE",
+          },
+        );
+        if (card.isConnected) refresh();
+      } catch (error) {
+        status.textContent = String(error);
+        remove.disabled = false;
+      }
+    });
+    remove.className = "study-remove";
+    remove.setAttribute("aria-label", `Удалить из памяти «${fact.text}»`);
+    card.append(
+      studyText("h4", fact.text),
+      studyText("p", fact.practice),
+      remove,
+      status,
+    );
+    memory.append(card);
+  }
+}
+
+async function loadStudyReview() {
+  if (!game) return;
+  const color = (elementById("studyColor") as HTMLSelectElement).value;
+  const url = `/api/games/${game.game_id}/study-review?color=${color}&mode=${selectedAnalysisMode()}`;
+  const view = document.createElement("div");
+  view.className = "study-review-result-status";
+  view.textContent = "Подбираем учебные материалы…";
+  elementById("studyReviewResult").replaceChildren(view);
+  try {
+    const report = await request<StudyReview>(url);
+    if (view.isConnected)
+      renderStudyReview(view, report, url, () => void loadStudyReview());
+  } catch (error) {
+    view.textContent = String(error);
+  }
+}
+
+document.addEventListener("study-memory-changed", () => {
+  if (elementById("studyReviewResult").childElementCount)
+    void loadStudyReview();
+});
+elementById("loadStudyReview").onclick = () => void loadStudyReview();
+elementById("studyColor").onchange = () => void loadStudyReview();

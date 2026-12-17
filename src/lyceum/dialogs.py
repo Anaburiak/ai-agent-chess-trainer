@@ -2,26 +2,42 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from uuid import uuid4
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from threading import RLock
+from uuid import UUID, uuid4
 
 from src.lyceum.store import Home, read_json, write_json
 
 EMPTY = {"dialogs": []}
+DEFAULT_TITLE = "Новый диалог"
+_lock = RLock()
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _load(home: Home) -> dict:
-    data = read_json(home.dialogs_path, EMPTY)
-    data.setdefault("dialogs", [])
-    return data
+    with _lock:
+        data = read_json(home.dialogs_path, EMPTY)
+        data.setdefault("dialogs", [])
+        return data
 
 
-def _save(home: Home, data: dict) -> None:
-    write_json(home.dialogs_path, data)
+@contextmanager
+def _edit(home: Home):
+    with _lock:
+        data = _load(home)
+        yield data
+        write_json(home.dialogs_path, data)
+
+
+def _find(data: dict, dialog_id: str) -> dict:
+    for dialog in data["dialogs"]:
+        if dialog["id"] == dialog_id:
+            return dialog
+    raise KeyError("Нет такого диалога.")
 
 
 def list_dialogs(home: Home) -> list[dict]:
@@ -39,43 +55,55 @@ def list_dialogs(home: Home) -> list[dict]:
 
 
 def create_dialog(home: Home) -> dict:
-    data = _load(home)
     dialog = {
         "id": str(uuid4()),
-        "title": "Новый диалог",
+        "title": DEFAULT_TITLE,
         "at": _now(),
         "messages": [],
     }
-    data["dialogs"].insert(0, dialog)
-    _save(home, data)
+    with _edit(home) as data:
+        data["dialogs"].insert(0, dialog)
     return dialog
 
 
 def get_dialog(home: Home, dialog_id: str) -> dict:
-    for dialog in _load(home)["dialogs"]:
-        if dialog["id"] == dialog_id:
-            return dialog
-    raise KeyError("Нет такого диалога.")
+    return _find(_load(home), dialog_id)
+
+
+def rename_dialog(home: Home, dialog_id: str, title: str) -> dict:
+    cleaned = " ".join(title.split())
+    if not cleaned:
+        raise ValueError("Введите название диалога.")
+    with _edit(home) as data:
+        dialog = _find(data, dialog_id)
+        dialog["title"] = cleaned
+        dialog["custom_title"] = True
+        dialog["at"] = _now()
+    return dialog
 
 
 def append_turn(home: Home, dialog_id: str, turn: dict) -> dict:
-    data = _load(home)
-    for dialog in data["dialogs"]:
-        if dialog["id"] != dialog_id:
-            continue
-        if dialog["title"] == "Новый диалог" and turn.get("question"):
+    with _edit(home) as data:
+        dialog = _find(data, dialog_id)
+        if (
+            dialog["title"] == DEFAULT_TITLE
+            and not dialog.get("custom_title")
+            and turn.get("question")
+        ):
             dialog["title"] = turn["question"][:48]
         dialog["messages"].append(turn)
         dialog["at"] = _now()
-        _save(home, data)
-        return dialog
-    raise KeyError("Нет такого диалога.")
+    return dialog
 
 
 def delete_dialog(home: Home, dialog_id: str) -> None:
-    data = _load(home)
-    kept = [row for row in data["dialogs"] if row["id"] != dialog_id]
-    if len(kept) == len(data["dialogs"]):
-        raise KeyError("Нет такого диалога.")
-    data["dialogs"] = kept
-    _save(home, data)
+    with _edit(home) as data:
+        dialog = _find(data, dialog_id)
+        exchange = home.exchange.resolve()
+        folder = (exchange / str(UUID(dialog_id))).resolve()
+        if folder.parent == exchange and folder.is_dir():
+            for filename in ("librarian.md", "archivist.md", "coach.md"):
+                (folder / filename).unlink(missing_ok=True)
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        data["dialogs"].remove(dialog)

@@ -1,16 +1,17 @@
+"""Smoke test for the configured Stockfish binary."""
+
 import chess
-import chess.engine
+import pytest
 
-engine_path = r"C:\Users\Настя\Desktop\Learning\AI-agents-YL\ai-agent-chess-trainer\stockfish-windows-x86-64-universal\stockfish\stockfish-windows-x86-64-universal.exe"
-
-engine = chess.engine.SimpleEngine.popen_uci(engine_path) 
-
-board = chess.Board()
+from src.analyzer.stockfish import Settings, engine_binary, engine_session
 
 
-# - передаёт позицию движку на анализ;
-# - выводит лучший ход и оценку;
-# - закрывает движок через engine.quit().
-# Подсказка: изучи методы engine.analyse() и engine.play() в документации:
-
-engine.quit()
+def test_stockfish_returns_a_legal_move():
+    try:
+        engine_binary()
+    except RuntimeError as error:
+        pytest.skip(str(error))
+    board = chess.Board()
+    with engine_session(Settings()) as engine:
+        result = engine.play(board, chess.engine.Limit(depth=2))
+    assert result.move in board.legal_moves

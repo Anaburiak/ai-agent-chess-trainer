@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from functools import wraps
+from threading import RLock
 from uuid import uuid4
 
 from src.lyceum.store import Home, read_json, write_json
 
 EMPTY = {"facts": [], "pending": []}
+_lock = RLock()
+
+
+def _locked(operation):
+    @wraps(operation)
+    def run(*args, **kwargs):
+        with _lock:
+            return operation(*args, **kwargs)
+
+    return run
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _load(home: Home) -> dict:
@@ -25,15 +37,18 @@ def _save(home: Home, data: dict) -> None:
     write_json(home.memory_path, data)
 
 
+@_locked
 def facts(home: Home) -> list[dict]:
     return list(_load(home)["facts"])
 
 
+@_locked
 def pending(home: Home) -> list[dict]:
     return list(_load(home)["pending"])
 
 
-def propose(home: Home, kind: str, text: str) -> dict:
+@_locked
+def propose(home: Home, kind: str, text: str, *, habit: str | None = None) -> dict:
     """Кладёт запрос. Файл фактов не меняет."""
     cleaned = " ".join(text.split())
     if not cleaned:
@@ -42,11 +57,17 @@ def propose(home: Home, kind: str, text: str) -> dict:
         raise ValueError("Факт длиннее 500 символов.")
     data = _load(home)
     item = {"id": str(uuid4()), "kind": kind, "text": cleaned, "at": _now()}
+    if habit:
+        for action in data["pending"]:
+            if action.get("habit") == habit:
+                return action
+        item["habit"] = habit
     data["pending"].append(item)
     _save(home, data)
     return item
 
 
+@_locked
 def confirm(home: Home, action_id: str, accept: bool) -> dict:
     """Единственное место, где факт появляется или вся память стирается."""
     data = _load(home)
@@ -57,7 +78,15 @@ def confirm(home: Home, action_id: str, accept: bool) -> dict:
     saved = None
     if accept and item["kind"] == "remember":
         saved = {"id": str(uuid4()), "text": item["text"], "at": _now()}
-        data["facts"].append(saved)
+        if habit := item.get("habit"):
+            saved["habit"] = habit
+            existing = next(
+                (row for row in data["facts"] if row.get("habit") == habit), None
+            )
+            if existing is not None:
+                saved = existing
+        if saved not in data["facts"]:
+            data["facts"].append(saved)
     elif accept and item["kind"] == "forget_all":
         data["facts"] = []
     elif accept:
@@ -66,6 +95,7 @@ def confirm(home: Home, action_id: str, accept: bool) -> dict:
     return {"accepted": bool(accept), "fact": saved, "kind": item["kind"]}
 
 
+@_locked
 def update_fact(home: Home, fact_id: str, text: str) -> dict:
     cleaned = " ".join(text.split())
     if not cleaned:
@@ -82,6 +112,7 @@ def update_fact(home: Home, fact_id: str, text: str) -> dict:
     raise ValueError("Нет такого факта.")
 
 
+@_locked
 def delete_fact(home: Home, fact_id: str) -> None:
     data = _load(home)
     kept = [row for row in data["facts"] if row["id"] != fact_id]

@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from src.lyceum.agents import run_pair
+from src.lyceum.agents import answer_from_pages, run_pair
 from src.lyceum.audit import record
 from src.lyceum.corpus import documents, load_pages
 from src.lyceum.dialogs import (
@@ -18,6 +18,7 @@ from src.lyceum.dialogs import (
     delete_dialog,
     get_dialog,
     list_dialogs,
+    rename_dialog,
 )
 from src.lyceum.memory import confirm, delete_fact, facts, pending, update_fact
 from src.lyceum.store import Home
@@ -27,6 +28,10 @@ _home = Home()
 
 class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+class DialogTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
 
 
 class Decision(BaseModel):
@@ -41,6 +46,7 @@ class FactEdit(BaseModel):
 def create_lyceum_router(home: Home | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/study")
     store = home or _home
+    active_dialogs: set[str] = set()
 
     def fail(exc: Exception, status: int) -> None:
         record(
@@ -71,15 +77,54 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
         record(store, agent="http", event="new_dialog")
         return dialog
 
+    def readable_dialog(dialog):
+        messages = dialog["messages"]
+        if not any(turn["answer"].startswith("По учебнику.\n") for turn in messages):
+            return dialog
+        pages = {page.url: page for page in load_pages()}
+        updated = []
+        for turn in messages:
+            if turn["answer"].startswith("По учебнику.\n"):
+                matched = [
+                    pages[source["url"]]
+                    for source in turn.get("sources", [])
+                    if source.get("url") in pages
+                ]
+                turn = {
+                    **turn,
+                    "answer": answer_from_pages(matched),
+                    "sources": [
+                        {"title": f"{page.document}. {page.heading}", "url": page.url}
+                        for page in matched
+                    ],
+                }
+            updated.append(turn)
+        return {**dialog, "messages": updated}
+
     @router.get("/dialogs/{dialog_id}")
     def one_dialog(dialog_id: str):
         try:
-            return get_dialog(store, dialog_id)
+            return readable_dialog(get_dialog(store, dialog_id))
         except KeyError as exc:
             fail(exc, 404)
 
+    @router.patch("/dialogs/{dialog_id}")
+    def edit_dialog_title(dialog_id: str, body: DialogTitle):
+        try:
+            dialog = rename_dialog(store, dialog_id, body.title)
+        except KeyError as exc:
+            fail(exc, 404)
+        except ValueError as exc:
+            fail(exc, 400)
+        record(store, agent="http", event="rename_dialog")
+        return {"id": dialog["id"], "title": dialog["title"]}
+
     @router.delete("/dialogs/{dialog_id}")
-    def remove_dialog(dialog_id: str):
+    async def remove_dialog(dialog_id: str, confirmed: bool = False):
+        if not confirmed:
+            fail(ValueError("Подтверди удаление диалога."), 403)
+        if dialog_id in active_dialogs:
+            raise HTTPException(409, "Дождись ответа Рока, прежде чем удалять диалог.")
         try:
             delete_dialog(store, dialog_id)
         except KeyError as exc:
@@ -93,20 +138,25 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
             get_dialog(store, dialog_id)
         except KeyError as exc:
             fail(exc, 404)
+        if dialog_id in active_dialogs:
+            raise HTTPException(409, "Рок уже отвечает в этом диалоге.")
+        active_dialogs.add(dialog_id)
         try:
             result = await run_pair(store, dialog_id, body.question.strip())
+            turn = {
+                "question": body.question.strip(),
+                "answer": result["answer"],
+                "sources": result["sources"],
+                "pending": result["pending"],
+            }
+            append_turn(store, dialog_id, turn)
+            return turn
         except RuntimeError as exc:
             fail(exc, 503)
         except ValueError as exc:
             fail(exc, 400)
-        turn = {
-            "question": body.question.strip(),
-            "answer": result["answer"],
-            "sources": result["sources"],
-            "pending": result["pending"],
-        }
-        append_turn(store, dialog_id, turn)
-        return turn
+        finally:
+            active_dialogs.discard(dialog_id)
 
     @router.get("/memory")
     def memory():
@@ -160,7 +210,9 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
             f"<h1>{html.escape(rows[0].document)}</h1>",
         ]
         for item in rows:
-            body.append(f"<h2 id='{html.escape(item.anchor)}'>{html.escape(item.heading)}</h2>")
+            body.append(
+                f"<h2 id='{html.escape(item.anchor)}'>{html.escape(item.heading)}</h2>"
+            )
             body.append(f"<p>Страница {item.number}</p>")
             for paragraph in item.text.split("\n\n"):
                 body.append(f"<p>{html.escape(paragraph)}</p>")

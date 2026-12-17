@@ -71,6 +71,20 @@ def test_browser_workflow(tmp_path):
                     )
                     page.mouse.up(button=button)
 
+                page.locator("[data-workspace-study]").click()
+                page.locator("#studyWorkspace #studyDeskTitle").wait_for()
+                assert page.locator("#gameWorkspace").is_hidden()
+                page.locator("#studyDesk #studyCorpusStat").filter(
+                    has_text="документов"
+                ).wait_for()
+                page.keyboard.press("ArrowRight")
+                page.locator("#studyDesk .study-back").click()
+                page.locator("#gameWorkspace").wait_for()
+                assert page.locator("#counter").inner_text() == "1 / 82"
+                assert page.locator("#studyWorkspace").is_hidden()
+                assert page.evaluate("window.scrollY") == 0
+                assert page.locator("body > header").bounding_box()["y"] == 0
+
                 knight = page.locator('#board [data-square="f3"]')
                 knight.scroll_into_view_if_needed()
                 original_piece = knight.locator(".piece")
@@ -213,6 +227,52 @@ def test_browser_workflow(tmp_path):
                     assert stats.locator("tbody tr").count() == 13
                     played = stats.locator("tr").filter(has_text="Сыграно ходов")
                     assert played.locator("td").all_inner_texts() == ["2", "2"]
+                    page.locator("#loadStudyReview").click()
+                    materials = page.locator("#studyReviewResult a")
+                    materials.first.wait_for()
+                    assert materials.first.get_attribute("href").startswith(
+                        "/api/study/page/"
+                    )
+                    page.locator("#studyReviewResult article button").first.click()
+                    assert page.locator("#counter").inner_text() == "1 / 4"
+                    saved_fact = {
+                        "id": "browser-fixture",
+                        "habit": "missed_chance",
+                        "text": "Упускаю выигрышные возможности",
+                        "practice": "Проверь шахи и взятия.",
+                    }
+                    deleted = []
+
+                    def review_with_memory(route):
+                        response = route.fetch()
+                        data = response.json()
+                        data["remembered"] = [] if deleted else [saved_fact]
+                        route.fulfill(response=response, json=data)
+
+                    def delete_memory(route):
+                        deleted.append(route.request.method)
+                        route.fulfill(json={"ok": True})
+
+                    page.route("**/study-review?*", review_with_memory)
+                    page.route(
+                        "**/memory/browser-fixture?confirmed=true", delete_memory
+                    )
+                    page.locator("#loadStudyReview").click()
+                    remove = page.get_by_role("button", name="Удалить из памяти")
+                    page.once("dialog", lambda dialog: dialog.dismiss())
+                    remove.click()
+                    assert not deleted
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    remove.click()
+                    page.get_by_text(
+                        "Здесь появятся ошибки, которые ты сохранишь для следующих партий."
+                    ).wait_for()
+                    assert remove.count() == 0
+                    assert deleted == ["DELETE"]
+                    page.unroute("**/study-review?*", review_with_memory)
+                    page.unroute(
+                        "**/memory/browser-fixture?confirmed=true", delete_memory
+                    )
                     chart.click(
                         position={"x": chart.bounding_box()["width"] * 0.52, "y": 45}
                     )

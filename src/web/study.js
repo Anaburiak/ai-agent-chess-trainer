@@ -1,162 +1,418 @@
-const dialogsEl = document.querySelector("#dialogs");
-const logEl = document.querySelector("#log");
-const factsEl = document.querySelector("#facts");
-const pendingEl = document.querySelector("#pending");
-const errorEl = document.querySelector("#error");
-let currentId = "";
+const studyApi = "/api/study";
 
-async function api(url, options) {
-  const response = await fetch(url, options);
+async function api(path, options) {
+  const response = await fetch(studyApi + path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : "Запрос не выполнен.";
-    throw Error(detail);
+    throw new Error(
+      typeof data.detail === "string" ? data.detail : "Запрос не выполнен.",
+    );
   }
   return data;
 }
 
+function post(body) {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+function textElement(tag, text, className = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = className;
+  return element;
+}
+
+function button(label, action, handleError) {
+  const control = textElement("button", label);
+  control.type = "button";
+  control.onclick = async () => {
+    control.disabled = true;
+    try {
+      await action();
+    } catch (error) {
+      handleError(error);
+    } finally {
+      control.disabled = false;
+    }
+  };
+  return control;
+}
+
+function sourceUrl(value) {
+  try {
+    const url = new URL(value, location.origin);
+    if (
+      url.origin === location.origin &&
+      url.pathname.startsWith("/api/study/page/")
+    )
+      return url.href;
+    if (url.protocol === "https:" && !url.username && !url.password)
+      return url.href;
+  } catch {
+    // Invalid source links are omitted.
+  }
+  return null;
+}
+
 function turnView(turn) {
   const block = document.createElement("article");
-  const question = document.createElement("p");
-  question.className = "user";
-  question.textContent = turn.question;
-  const answer = document.createElement("p");
-  answer.className = "reply";
-  answer.textContent = turn.answer;
-  block.append(question, answer);
-  if (turn.sources?.length) {
-    const list = document.createElement("ul");
-    list.className = "sources";
-    for (const source of turn.sources) {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = source.url;
-      link.textContent = source.title;
-      item.append(link);
-      list.append(item);
-    }
-    block.append(list);
+  block.append(
+    textElement("p", turn.question, "user"),
+    textElement("p", turn.answer, "reply"),
+  );
+  const list = document.createElement("ul");
+  list.className = "sources";
+  for (const source of turn.sources ?? []) {
+    const url = sourceUrl(source.url);
+    if (!url) continue;
+    const link = textElement("a", source.title);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const item = document.createElement("li");
+    item.append(link);
+    list.append(item);
   }
+  if (list.childElementCount) block.append(list);
   return block;
 }
 
-async function openDialog(id) {
-  currentId = id;
-  errorEl.textContent = "";
-  const dialog = await api("/api/study/dialogs/" + id);
-  logEl.replaceChildren();
-  if (!dialog.messages.length) {
-    const empty = document.createElement("p");
-    empty.textContent = "Новый диалог. Спроси про дебют, тактику или эндшпиль.";
-    logEl.append(empty);
-  }
-  for (const turn of dialog.messages) logEl.append(turnView(turn));
-  await loadLists();
-}
+function mountStudyDesk(desk) {
+  const find = (selector) => desk.querySelector(selector);
+  const dialogs = find("#studyDialogs");
+  const log = find("#studyLog");
+  const facts = find("#studyFacts");
+  const pending = find("#studyPending");
+  const errorLine = find("#studyDeskError");
+  const field = find("#studyQuestion");
+  const form = find("#studyAsk");
+  const send = form.querySelector('button[type="submit"]');
+  const currentTitle = find("#studyActiveTitle");
+  const actions = find("#studyDialogActions");
+  const rename = find("#studyRenameDialog");
+  const remove = find("#studyDeleteDialog");
+  const renameForm = find("#studyRenameForm");
+  const titleField = find("#studyDialogTitleInput");
+  const saveTitle = renameForm.querySelector('button[type="submit"]');
+  let currentId = "";
+  let listVersion = 0;
 
-async function loadLists() {
-  const [dialogData, memory, corpus] = await Promise.all([
-    api("/api/study/dialogs"),
-    api("/api/study/memory"),
-    api("/api/study/corpus"),
-  ]);
-  document.querySelector("#corpusStat").textContent =
-    corpus.document_count + " документов, " + corpus.page_count + " страниц";
-  dialogsEl.replaceChildren();
-  for (const dialog of dialogData.dialogs) {
-    const item = document.createElement("li");
-    const open = document.createElement("button");
-    open.type = "button";
-    open.textContent = dialog.title;
-    open.onclick = () => openDialog(dialog.id).catch(showError);
-    item.append(open);
-    dialogsEl.append(item);
+  const showError = (error) => {
+    errorLine.textContent = error instanceof Error ? error.message : "Ошибка.";
+  };
+
+  function showEmpty() {
+    log.replaceChildren(
+      textElement(
+        "p",
+        "Начни с вопроса о дебюте, тактике или эндшпиле.",
+        "study-empty",
+      ),
+    );
   }
-  factsEl.replaceChildren();
-  for (const fact of memory.facts) {
+
+  function selectDialog(id, title = "") {
+    if (id !== currentId) renameForm.hidden = true;
+    currentId = id;
+    currentTitle.textContent = title;
+    currentTitle.hidden = !title;
+    actions.hidden = !title;
+    for (const control of dialogs.querySelectorAll("button")) {
+      if (control.dataset.dialogId === id)
+        control.setAttribute("aria-current", "true");
+      else control.removeAttribute("aria-current");
+    }
+  }
+
+  async function openDialog(id) {
+    selectDialog(id);
+    errorLine.textContent = "";
+    const dialog = await api("/dialogs/" + id);
+    if (currentId !== id) return;
+    selectDialog(id, dialog.title);
+    if (dialog.messages.length)
+      log.replaceChildren(...dialog.messages.map(turnView));
+    else showEmpty();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function refreshMemory() {
+    await refreshLists();
+    document.dispatchEvent(new Event("study-memory-changed"));
+  }
+
+  function factView(fact) {
     const item = document.createElement("li");
     const input = document.createElement("input");
     input.type = "text";
+    input.maxLength = 500;
     input.value = fact.text;
-    const row = document.createElement("div");
-    row.className = "row";
-    const save = document.createElement("button");
-    save.type = "button";
-    save.textContent = "Сохранить";
-    save.onclick = async () => {
-      await api("/api/study/memory/" + fact.id, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: input.value, confirmed: true }),
-      });
-      await loadLists();
-    };
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "Удалить";
-    remove.onclick = async () => {
-      await api("/api/study/memory/" + fact.id + "?confirmed=true", { method: "DELETE" });
-      await loadLists();
-    };
-    row.append(save, remove);
-    item.append(input, row);
-    factsEl.append(item);
+    input.setAttribute("aria-label", "Запись в памяти");
+    const route = "/memory/" + encodeURIComponent(fact.id);
+    const actions = document.createElement("div");
+    actions.className = "row";
+    actions.append(
+      button(
+        "Сохранить",
+        async () => {
+          if (!confirm("Сохранить изменения в памяти?")) return;
+          await api(route, post({ text: input.value, confirmed: true }));
+          await refreshMemory();
+        },
+        showError,
+      ),
+      button(
+        "Удалить",
+        async () => {
+          if (!confirm(`Удалить из памяти «${fact.text}»?`)) return;
+          await api(route + "?confirmed=true", { method: "DELETE" });
+          await refreshMemory();
+        },
+        showError,
+      ),
+    );
+    item.append(input, actions);
+    return item;
   }
-  pendingEl.replaceChildren();
-  for (const item of memory.pending) {
-    const row = document.createElement("li");
-    const text = document.createElement("p");
-    text.textContent = item.kind === "forget_all" ? "Удалить всю память?" : "Запомнить: " + item.text;
-    const buttons = document.createElement("div");
-    buttons.className = "row";
-    for (const [label, accept] of [["Разрешить", true], ["Отклонить", false]]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.onclick = async () => {
-        await api("/api/study/actions/" + item.id, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accept }),
-        });
-        await loadLists();
-      };
-      buttons.append(button);
+
+  function pendingView(action) {
+    const item = document.createElement("li");
+    const title =
+      action.kind === "forget_all"
+        ? "Удалить всю память?"
+        : "Запомнить «" + action.text + "»?";
+    const controls = document.createElement("div");
+    controls.className = "row";
+    for (const [label, accept] of [
+      ["Разрешить", true],
+      ["Отклонить", false],
+    ]) {
+      controls.append(
+        button(
+          label,
+          async () => {
+            await api(
+              "/actions/" + encodeURIComponent(action.id),
+              post({ accept }),
+            );
+            await refreshMemory();
+          },
+          showError,
+        ),
+      );
     }
-    row.append(text, buttons);
-    pendingEl.append(row);
+    item.append(textElement("p", title), controls);
+    return item;
   }
+
+  async function refreshLists() {
+    const version = ++listVersion;
+    const [history, memory] = await Promise.all([
+      api("/dialogs"),
+      api("/memory"),
+    ]);
+    if (version !== listVersion) return;
+    dialogs.replaceChildren(
+      ...history.dialogs.map((dialog) => {
+        const item = document.createElement("li");
+        const control = button(
+          dialog.title,
+          () => openDialog(dialog.id),
+          showError,
+        );
+        control.dataset.dialogId = dialog.id;
+        item.append(control);
+        return item;
+      }),
+    );
+    const selected = history.dialogs.find((dialog) => dialog.id === currentId);
+    if (selected) selectDialog(selected.id, selected.title);
+    else if (currentId) {
+      selectDialog("");
+      showEmpty();
+    }
+    facts.replaceChildren(...memory.facts.map(factView));
+    pending.replaceChildren(...memory.pending.map(pendingView));
+    find("#studyMemoryEmpty").hidden = Boolean(memory.facts.length);
+    find("#studyPendingSection").hidden = !memory.pending.length;
+  }
+
+  async function createDialog() {
+    const dialog = await api("/dialogs", { method: "POST" });
+    selectDialog(dialog.id, dialog.title);
+    showEmpty();
+    return dialog.id;
+  }
+
+  const newDialog = find("#studyNewDialog");
+  newDialog.onclick = async () => {
+    newDialog.disabled = true;
+    try {
+      await createDialog();
+      errorLine.textContent = "";
+      await refreshLists();
+      field.focus();
+    } catch (error) {
+      showError(error);
+    } finally {
+      newDialog.disabled = false;
+    }
+  };
+
+  rename.onclick = () => {
+    titleField.value = currentTitle.textContent;
+    renameForm.hidden = false;
+    titleField.focus();
+    titleField.select();
+  };
+
+  function closeRename() {
+    renameForm.hidden = true;
+    rename.focus();
+  }
+
+  find("#studyCancelRename").onclick = closeRename;
+  renameForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const id = currentId;
+    const title = titleField.value.trim();
+    if (!id || !title || saveTitle.disabled) return;
+    saveTitle.disabled = true;
+    errorLine.textContent = "";
+    try {
+      const updated = await api("/dialogs/" + id, {
+        ...post({ title }),
+        method: "PATCH",
+      });
+      if (currentId === id) {
+        selectDialog(id, updated.title);
+        closeRename();
+      }
+      await refreshLists();
+    } catch (error) {
+      showError(error);
+    } finally {
+      saveTitle.disabled = false;
+    }
+  };
+
+  remove.onclick = async () => {
+    const id = currentId;
+    if (!id || !confirm(`Удалить диалог «${currentTitle.textContent}»?`))
+      return;
+    remove.disabled = true;
+    errorLine.textContent = "";
+    try {
+      await api("/dialogs/" + id + "?confirmed=true", { method: "DELETE" });
+      if (currentId === id) {
+        selectDialog("");
+        showEmpty();
+        newDialog.focus();
+      }
+      await refreshLists();
+    } catch (error) {
+      showError(error);
+    } finally {
+      remove.disabled = send.disabled;
+    }
+  };
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const question = field.value.trim();
+    if (!question || send.disabled) return;
+    send.disabled = true;
+    newDialog.disabled = true;
+    remove.disabled = true;
+    send.textContent = "Рок отвечает…";
+    errorLine.textContent = "";
+    try {
+      const id = currentId || (await createDialog());
+      await api("/dialogs/" + id + "/ask", post({ question }));
+      if (field.value.trim() === question) field.value = "";
+      if (currentId === id) await openDialog(id);
+      await refreshMemory();
+    } catch (error) {
+      showError(error);
+    } finally {
+      send.disabled = false;
+      newDialog.disabled = false;
+      remove.disabled = false;
+      send.textContent = "Спросить";
+    }
+  };
+
+  showEmpty();
+  api("/corpus")
+    .then((corpus) => {
+      find("#studyCorpusStat").textContent =
+        `${corpus.document_count} документов · ${corpus.page_count} страниц`;
+    })
+    .catch(showError);
+  return () => refreshLists().catch(showError);
 }
 
-function showError(error) {
-  errorEl.textContent = error instanceof Error ? error.message : "Ошибка";
+const standalone = document.querySelector(".study-desk");
+if (standalone) {
+  void mountStudyDesk(standalone)();
+} else {
+  const board = document.querySelector("#gameWorkspace");
+  const workspace = document.querySelector("#studyWorkspace");
+  const boardLink = document.querySelector("[data-workspace-board]");
+  const studyLink = document.querySelector("[data-workspace-study]");
+  let loadingDesk;
+
+  async function openDesk() {
+    const response = await fetch("/study.html");
+    if (!response.ok) throw new Error("Не удалось открыть учебный стол.");
+    const page = new DOMParser().parseFromString(
+      await response.text(),
+      "text/html",
+    );
+    const desk = page.querySelector(".study-desk");
+    if (!desk) throw new Error("Не удалось открыть учебный стол.");
+    desk.querySelector(".study-back").href = "#game";
+    workspace.replaceChildren(desk);
+    return mountStudyDesk(desk);
+  }
+
+  async function showWorkspace() {
+    const studying = location.hash === "#studyDesk";
+    const wasOpen = !workspace.hidden;
+    board.hidden = studying;
+    workspace.hidden = !studying;
+    (studying ? boardLink : studyLink).removeAttribute("aria-current");
+    (studying ? studyLink : boardLink).setAttribute("aria-current", "page");
+    if (!studying) {
+      if (location.hash === "#game") window.scrollTo(0, 0);
+      else if (wasOpen)
+        document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      return;
+    }
+    try {
+      if (!loadingDesk) {
+        workspace.replaceChildren(
+          textElement("p", "Загружаем учебный стол…", "study-desk"),
+        );
+        loadingDesk = openDesk();
+      }
+      const refresh = await loadingDesk;
+      if (workspace.hidden) return;
+      workspace.querySelector("h1").focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      await refresh();
+    } catch {
+      loadingDesk = undefined;
+      const fallback = textElement("a", "Открыть учебный стол");
+      fallback.href = "/study.html";
+      workspace.replaceChildren(fallback);
+    }
+  }
+
+  window.addEventListener("hashchange", showWorkspace);
+  void showWorkspace();
 }
-
-document.querySelector("#newDialog").onclick = async () => {
-  const dialog = await api("/api/study/dialogs", { method: "POST" });
-  await openDialog(dialog.id);
-};
-
-document.querySelector("#ask").onsubmit = async (event) => {
-  event.preventDefault();
-  const field = document.querySelector("#question");
-  const question = field.value.trim();
-  if (!question) return;
-  if (!currentId) {
-    const dialog = await api("/api/study/dialogs", { method: "POST" });
-    currentId = dialog.id;
-  }
-  field.value = "";
-  try {
-    await api("/api/study/dialogs/" + currentId + "/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    });
-    await openDialog(currentId);
-  } catch (error) {
-    showError(error);
-  }
-};
-
-loadLists().catch(showError);

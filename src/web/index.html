@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#141318" />
     <title>AI Chess Trainer · Студия разбора</title>
     <link rel="stylesheet" href="/style.css?v=board-5" />
+    <link rel="stylesheet" href="/study.css" />
   </head>
   <body>
     <header>
@@ -18,12 +19,17 @@
           /></svg
         >AI Chess Trainer
       </div>
-      <span class="crumb">Студия разбора</span
-      ><a class="headerCoach" href="#coach"
+      <nav class="workspace-nav" aria-label="Разделы приложения">
+        <a href="#game" data-workspace-board aria-current="page"
+          >Разбор партии</a
+        >
+        <a href="#studyDesk" data-workspace-study>Учебный стол</a>
+      </nav>
+      <a class="headerCoach" href="#coach"
         ><img src="/coach.svg" alt="" />Тренер Рок</a
       >
     </header>
-    <main>
+    <main id="gameWorkspace">
       <aside>
         <div class="sectionHead">
           <h2>Библиотека</h2>
@@ -33,6 +39,9 @@
         <div id="library"></div>
         <a id="overviewLink" class="review-link" href="#overview" hidden
           >Обзор партии ↓</a
+        >
+        <a id="studyReviewLink" class="review-link" href="#studyReview" hidden
+          >Учебный разбор ↓</a
         >
       </aside>
       <section class="studio" id="gameBoard">
@@ -57,7 +66,13 @@
             </div>
             <div class="boardFrame">
               <div id="board" aria-label="Шахматная доска"></div>
-              <svg id="arrow" viewBox="0 0 8 8" color="#ce702f" fill="currentColor" aria-hidden="true">
+              <svg
+                id="arrow"
+                viewBox="0 0 8 8"
+                color="#ce702f"
+                fill="currentColor"
+                aria-hidden="true"
+              >
                 <polygon id="engineArrow" opacity=".85" />
                 <g id="drawnMarks" opacity=".85"></g>
               </svg>
@@ -96,7 +111,7 @@
               <small>ШАХМАТНЫЙ ТРЕНЕР</small>
               <h2>Рок<span>.</span></h2>
               <p>Видит прошлое.<br />Читает свои мысли.</p>
-              <a href="/study.html">Учебный стол</a>
+              <a href="#studyDesk">Учебный стол</a>
             </div>
             <img src="/coach.svg" alt="Рок в янтарном визоре" />
           </div>
@@ -155,6 +170,9 @@
           <h2 id="reviewTitle">Обзор партии</h2>
           <div class="review-actions">
             <a href="#gameBoard">↑ К доске</a>
+            <a id="studyReviewOverviewLink" href="#studyReview" hidden
+              >Учебный разбор ↓</a
+            >
             <button type="button" id="exportPgn" hidden>
               ↓ Скачать PGN с комментариями
             </button>
@@ -165,7 +183,37 @@
         </div>
         <div id="stats"></div>
       </section>
+      <section
+        id="studyReview"
+        class="panel review-panel study-review"
+        aria-labelledby="studyReviewTitle"
+        hidden
+      >
+        <div class="study-review-header">
+          <div>
+            <nav class="study-review-nav" aria-label="Разделы партии">
+              <a href="#gameBoard">К доске</a>
+              <a href="#overview">Обзор партии</a>
+            </nav>
+            <h2 id="studyReviewTitle">Учебный разбор</h2>
+            <p>Ключевые ходы, материалы и план тренировки по партии.</p>
+          </div>
+          <div class="study-review-controls">
+            <label for="studyColor">Моя сторона</label>
+            <select id="studyColor">
+              <option value="white">Белые</option>
+              <option value="black">Чёрные</option>
+            </select>
+            <button type="button" id="loadStudyReview" class="primary">
+              Подобрать материалы
+            </button>
+          </div>
+        </div>
+        <div id="studyReviewResult" aria-live="polite"></div>
+      </section>
     </main>
+    <div id="studyWorkspace" hidden></div>
+    <script type="module" src="/study.js"></script>
     <dialog id="dialog">
       <form method="dialog">
         <h2>Добавить партии</h2>
