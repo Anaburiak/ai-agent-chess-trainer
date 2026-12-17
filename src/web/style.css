@@ -1272,3 +1272,50 @@ button[hidden],
   margin-top: 12px;
   line-height: 1.65;
 }
+
+#openFen {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.move-annotation {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#fenForm {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+#fenForm label {
+  margin-bottom: 0;
+}
+
+#fenBoard {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  width: min(100%, 300px);
+  aspect-ratio: 1;
+  margin: 12px auto;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+#fenBoard > div {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+}
+
+#fenBoard .piece {
+  position: static;
+  width: 85%;
+  height: 85%;
+}
+
+#fenLines {
+  padding-left: 1.3rem;
+}

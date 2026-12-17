@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -15,6 +17,7 @@ from pydantic import BaseModel, Field
 from src.analyzer.review import key_moments
 from src.analyzer.stockfish import profile
 from src.chat_api import create_chat_router
+from src.lyceum.game_coach import coach_game
 from src.lyceum.memory import facts, propose
 from src.lyceum.review import remembered_habits, study_review
 from src.lyceum.router import create_lyceum_router
@@ -29,6 +32,8 @@ from src.yandex_trainer import configured_trainer
 
 log = logging.getLogger(__name__)
 Mode = Literal["quick", "deep"]
+Side = Literal["white", "black"]
+PlayerLevel = Literal["beginner", "club", "advanced"]
 
 
 class WebFiles(StaticFiles):
@@ -42,6 +47,11 @@ class WebFiles(StaticFiles):
 class Variation(BaseModel):
     fen: str = Field(max_length=120)
     moves: list[str] = Field(min_length=1, max_length=64)
+
+
+class PositionRequest(BaseModel):
+    fen: str = Field(min_length=1, max_length=120)
+    mode: Mode = "quick"
 
 
 class Question(BaseModel):
@@ -64,6 +74,7 @@ def create_app(
     coach_trainer = lesson_trainer if lesson_trainer is not None else trainer
     lock = threading.RLock()
     active = {}
+    coach_slot = asyncio.Lock()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -109,6 +120,15 @@ def create_app(
             positions.append(board.fen())
         return {"positions": positions}
 
+    @app.post("/api/position/analysis")
+    def analyze_position(body: PositionRequest):
+        board = parse_board(body.fen.strip())
+        return {
+            "fen": board.fen(),
+            "side": chess.COLOR_NAMES[board.turn],
+            **lib().inspect(board, profile(body.mode, 2)),
+        }
+
     # PGN library.
     @app.get("/api/games")
     def games():
@@ -137,13 +157,13 @@ def create_app(
         return lib().get(id)
 
     @app.delete("/api/games/{id}")
-    def delete(id: UUID):
+    def delete(id: UUID, confirmed: bool = False):
+        if not confirmed:
+            raise HTTPException(403, "Подтверди удаление партии.")
         with lock:
             if active.get("id") == str(id) and active.get("status") == "running":
                 raise HTTPException(409, "Дождитесь окончания анализа")
             lib().delete(id)
-            with lib().db() as db:
-                db.execute("DELETE FROM reports WHERE id=?", (str(id),))
         return {"deleted": True}
 
     # The background worker persists the report; the routes below expose its progress.
@@ -242,16 +262,38 @@ def create_app(
             "lesson": lesson.model_dump(exclude={"exercise": {"expected"}}),
         }
 
-    def learning_report(id, mode, color):
-        lib().get(id)
+    def review_data(id, mode, color):
+        game = lib().get(id)
         rows = lib().analyzed(id, mode)
         if not rows:
             raise HTTPException(409, "Сначала выполните анализ партии")
-        return study_review(rows, color)
+        return game, rows, lib().related_analysis(game, color, mode)
+
+    def learning_report(id, mode, color):
+        game, rows, related = review_data(id, mode, color)
+        return {
+            **study_review(rows, color, related=related),
+            "player": game["metadata"].get(color),
+        }
 
     @app.get("/api/games/{id}/study-review")
     def game_study(id: UUID, color: Literal["white", "black"], mode: Mode = "quick"):
         report = learning_report(id, mode, color)
+        report["remembered"] = remembered_habits(facts(study_home))
+        return report
+
+    @app.post("/api/games/{id}/study-review/coach")
+    async def coach_review(
+        id: UUID, color: Side, mode: Mode = "quick", level: PlayerLevel = "club"
+    ):
+        if coach_slot.locked():
+            raise HTTPException(409, "Рок уже разбирает партию. Дождись ответа.")
+        async with coach_slot:
+            game, rows, related = await asyncio.to_thread(review_data, id, mode, color)
+            report = await coach_game(
+                lib(), game, rows, color, mode, level, study_home, trainer, related
+            )
+        report["player"] = game["metadata"].get(color)
         report["remembered"] = remembered_habits(facts(study_home))
         return report
 
@@ -271,7 +313,7 @@ def create_app(
         return propose(study_home, "remember", habit["text"], habit=habit["code"])
 
     app.include_router(create_lyceum_router(study_home))
-    app.include_router(create_chat_router(lib, trainer, material_search))
+    app.include_router(create_chat_router(lib, trainer, material_search, study_home))
     app.mount(
         "/",
         WebFiles(directory=Path(__file__).with_name("web"), html=True),
@@ -283,7 +325,9 @@ def create_app(
 def configured_app():
     trainer = configured_trainer()
     search = WikibooksSearch(KNOWLEDGE_DIR)
+    study_path = os.getenv("CHESS_STUDY_HOME")
     return create_app(
+        study_home=Home(Path(study_path)) if study_path else None,
         trainer=trainer,
         material_search=StudySearch(search),
         lesson_trainer=RagTrainer(search, KNOWLEDGE_DIR, classifier=trainer),

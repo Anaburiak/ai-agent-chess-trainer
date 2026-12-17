@@ -15,6 +15,7 @@ METADATA_TAGS = {
     "black_elo": "BlackElo",
     "eco": "ECO",
     "source": "Source",
+    "time_control": "TimeControl",
 }
 
 
@@ -65,8 +66,13 @@ def annotated_pgn(game: dict, rows: list[dict]) -> str:
         if row["ply"] in moments
     }
 
+    pgn.comment = game["metadata"].get("initial_comment") or ""
     node = pgn
     for move in game["moves"]:
         node = node.add_variation(chess.Move.from_uci(move["uci"]))
-        node.comment = comments.get(move["ply"], "")
+        node.comment = " ".join(
+            filter(None, (move.get("comment"), comments.get(move["ply"])))
+        )
+        if move.get("clock_seconds") is not None and node.clock() is None:
+            node.set_clock(move["clock_seconds"])
     return pgn.accept(PgnExporter(variations=False)) + "\n"

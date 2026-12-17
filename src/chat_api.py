@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
+from src.assistant_boundaries import overrides_instructions
 from src.chat_agent import (
     call_tool,
     context_for,
@@ -41,6 +42,7 @@ from src.chess_answers import (
     improvement_move,
 )
 from src.coach_tools import game_tools
+from src.lyceum.audit import record
 from src.rag.search import (
     asks_for_source,
     source_links,
@@ -109,7 +111,7 @@ def completed_turn(question, position_fen, context, answer, tools, variants, usa
     }
 
 
-def create_chat_router(library, trainer, material_search):
+def create_chat_router(library, trainer, material_search, audit_home=None):
     router = APIRouter()
     active = set()
     conversations = OrderedDict()  # (page session, game ID) -> recent exchanges
@@ -138,7 +140,10 @@ def create_chat_router(library, trainer, material_search):
         id: UUID, body: ChatQuestion, request: Request, session: session_header = None
     ):
         key = (session or default_session, id)
-        social_answer = local_reply(body.question)
+        blocked_instruction = overrides_instructions(body.question)
+        social_answer = (
+            CHESS_ONLY_REPLY if blocked_instruction else local_reply(body.question)
+        )
         if social_answer is None and (
             trainer is None or not hasattr(trainer, "classify_topic")
         ):
@@ -219,6 +224,13 @@ def create_chat_router(library, trainer, material_search):
                 if await request.is_disconnected():
                     return
                 if social_answer is not None:
+                    if blocked_instruction and audit_home is not None:
+                        record(
+                            audit_home,
+                            agent="rok",
+                            event="role_override",
+                            status="blocked",
+                        )
                     yield exact_reply(
                         social_answer, dict(ZERO_USAGE), [], small_talk=True
                     )
@@ -241,6 +253,10 @@ def create_chat_router(library, trainer, material_search):
                 allowed, topic_usage = await asyncio.to_thread(
                     trainer.classify_topic, body.question, recent_questions
                 )
+                if audit_home is not None:
+                    record(
+                        audit_home, agent="rok", event="classify_topic", **topic_usage
+                    )
                 if await request.is_disconnected():
                     return
                 if not allowed:
@@ -317,7 +333,9 @@ def create_chat_router(library, trainer, material_search):
                     yield payload({"type": "tool", "name": tool}) + "\n"
                     try:
                         async with asyncio.timeout(75):
-                            result = await call_tool(server, tool, {"color": color})
+                            result = await call_tool(
+                                server, tool, {"color": color}, audit_home=audit_home
+                            )
                     except ToolError as exc:
                         message = str(exc.__cause__ or exc)
                         yield payload({"type": "error", "message": message}) + "\n"
@@ -371,7 +389,9 @@ def create_chat_router(library, trainer, material_search):
                 messages = messages_for(context, dialogue, body.question)
                 async with (
                     asyncio.timeout(75),
-                    aclosing(run_agent(trainer, server, messages)) as response,
+                    aclosing(
+                        run_agent(trainer, server, messages, audit_home=audit_home)
+                    ) as response,
                 ):
                     async for event in response:
                         if await request.is_disconnected():
@@ -394,6 +414,13 @@ def create_chat_router(library, trainer, material_search):
                                 for source in event["items"]:
                                     material_sources[source["url"]] = source
                             case "complete":
+                                if audit_home is not None:
+                                    record(
+                                        audit_home,
+                                        agent="rok",
+                                        event="answer",
+                                        **event["usage"],
+                                    )
                                 for counter, count in topic_usage.items():
                                     event["usage"][counter] += count
                                 turn = completed_turn(
@@ -415,6 +442,14 @@ def create_chat_router(library, trainer, material_search):
                         yield payload(event) + "\n"
             except httpx.HTTPStatusError as exc:
                 code = exc.response.status_code
+                if audit_home is not None:
+                    record(
+                        audit_home,
+                        agent="rok",
+                        event="provider",
+                        status="error",
+                        error=f"HTTP {code}",
+                    )
                 message = (
                     "Квота Yandex AI Studio исчерпана. Попробуй позже."
                     if code == 429
@@ -422,6 +457,14 @@ def create_chat_router(library, trainer, material_search):
                 )
                 yield payload({"type": "error", "message": message}) + "\n"
             except RuntimeError as exc:
+                if audit_home is not None:
+                    record(
+                        audit_home,
+                        agent="rok",
+                        event="reply_error",
+                        status="error",
+                        error=type(exc).__name__,
+                    )
                 yield payload({"type": "error", "message": str(exc)}) + "\n"
             except (
                 TimeoutError,
@@ -431,7 +474,15 @@ def create_chat_router(library, trainer, material_search):
                 KeyError,
                 IndexError,
                 AttributeError,
-            ):
+            ) as exc:
+                if audit_home is not None:
+                    record(
+                        audit_home,
+                        agent="rok",
+                        event="reply_error",
+                        status="error",
+                        error=type(exc).__name__,
+                    )
                 yield (
                     payload(
                         {

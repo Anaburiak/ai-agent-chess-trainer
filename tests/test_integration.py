@@ -55,7 +55,9 @@ def test_api_storage(tmp_path):
             mixed["errors"]
             and client.get("/api/games/" + id).json()["moves"][0]["san"] == "e4"
         )
-        assert client.delete("/api/games/" + demo["game_id"]).is_success
+        delete_url = "/api/games/" + demo["game_id"]
+        assert client.delete(delete_url).status_code == 403
+        assert client.delete(delete_url, params={"confirmed": True}).is_success
     with TestClient(create_app(path)) as client:
         assert [x["game_id"] for x in client.get("/api/games").json()] == [id]
 

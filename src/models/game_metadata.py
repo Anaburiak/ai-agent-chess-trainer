@@ -13,3 +13,5 @@ class GameMetaData(BaseModel):
     source: str | None = "Unknown"
     date: str | None = "Unknown"
     event: str | None = "Unknown"
+    time_control: str | None = None
+    initial_comment: str | None = None

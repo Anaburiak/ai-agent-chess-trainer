@@ -13,6 +13,8 @@ class Move(BaseModel):
     uci: str
     fen_before: str
     fen_after: str
+    comment: str | None = None
+    clock_seconds: float | None = Field(default=None, ge=0)
     cpl: int | None = Field(default=None, ge=0)
     classification: (
         Literal[

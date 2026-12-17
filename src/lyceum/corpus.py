@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.assistant_boundaries import overrides_instructions
 from src.lyceum.store import CORPUS_DIR
 
 _WORD = re.compile(r"[а-яёa-z0-9]+", re.IGNORECASE)
@@ -113,6 +114,13 @@ def documents(corpus_dir: Path | None = None) -> list[dict]:
     return rows
 
 
+def is_teaching_page(page: Page) -> bool:
+    return not any(
+        overrides_instructions(value)
+        for value in (page.document, page.heading, page.text)
+    )
+
+
 def _tokens(text: str) -> set[str]:
     return {
         word.casefold().replace("ё", "е")
@@ -129,6 +137,8 @@ def search(query: str, limit: int = 3, corpus_dir: Path | None = None) -> list[P
         return []
     scored: list[tuple[int, Page]] = []
     for page in load_pages(corpus_dir):
+        if not is_teaching_page(page):
+            continue
         heading = _tokens(page.heading)
         body = _tokens(page.text)
         score = len(words & body) + 2 * len(words & heading)

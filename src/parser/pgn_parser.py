@@ -83,10 +83,13 @@ def _parse(game, original):
         event=_header_text(headers, "Event"),
         date=headers.get("Date"),
         source=_header_text(headers, "Source"),
+        time_control=_header_text(headers, "TimeControl"),
+        initial_comment=game.comment or None,
     )
     initial = board.fen()
     moves = []
-    for ply, move in enumerate(game.mainline_moves(), 1):
+    for ply, node in enumerate(game.mainline(), 1):
+        move = node.move
         if ply > MAX_PLIES or move not in board.legal_moves:
             raise ValueError("Превышен лимит полуходов или встретился нелегальный ход")
         fields = {
@@ -96,6 +99,8 @@ def _parse(game, original):
             "san": board.san(move),
             "uci": move.uci(),
             "fen_before": board.fen(),
+            "comment": node.comment or None,
+            "clock_seconds": node.clock(),
         }
         board.push(move)
         moves.append(Move(**fields, fen_after=board.fen()).model_dump())

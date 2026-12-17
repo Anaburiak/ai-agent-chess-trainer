@@ -55,11 +55,9 @@ def habit_for(row: dict) -> str | None:
     return None
 
 
-def study_review(rows: list[dict], color: str) -> dict:
+def turning_points(rows: list[dict], color: str) -> list[int]:
     key = key_moments(rows)
     habits = {row["ply"]: habit_for(row) for row in rows}
-    selected = {row["ply"]: habits[row["ply"]] for row in rows if row["color"] == color}
-    counts = Counter(habit for habit in selected.values() if habit)
     ranked = sorted(
         rows,
         key=lambda row: (
@@ -69,8 +67,28 @@ def study_review(rows: list[dict], color: str) -> dict:
         ),
         reverse=True,
     )
+    return sorted(row["ply"] for row in ranked[:5])
+
+
+def study_review(rows: list[dict], color: str, *, plies=None, related=()) -> dict:
+    key = key_moments(rows)
+    habits = {row["ply"]: habit_for(row) for row in rows}
+    selected = {row["ply"]: habits[row["ply"]] for row in rows if row["color"] == color}
+    counts = Counter(code for code in selected.values() if code)
+    games_by_habit = Counter(counts.keys())
+    for _, old_side, old_rows in related:
+        old_counts = Counter(
+            code
+            for row in old_rows
+            if row["color"] == old_side and (code := habit_for(row))
+        )
+        counts.update(old_counts)
+        games_by_habit.update(old_counts.keys())
+    wanted = set(turning_points(rows, color) if plies is None else plies)
     moments = []
-    for row in sorted(ranked[:5], key=lambda row: row["ply"]):
+    for row in rows:
+        if row["ply"] not in wanted:
+            continue
         habit = HABITS.get(habits.get(row["ply"]), DEFAULT)
         hit = next(iter(search(habit.query, limit=1)), None)
         moments.append(
@@ -83,6 +101,7 @@ def study_review(rows: list[dict], color: str) -> dict:
                 "line": row["before"]["lines"][0]["pv_san"][:5],
                 "reply": row["after"]["lines"][0]["pv_san"][:3],
                 "practice": habit.practice,
+                "theme": habit.label,
                 "source": {"title": hit.heading, "url": hit.url} if hit else None,
             }
         )
@@ -94,6 +113,8 @@ def study_review(rows: list[dict], color: str) -> dict:
                 "text": HABITS[code].label,
                 "practice": HABITS[code].practice,
                 "plies": [ply for ply, habit in selected.items() if habit == code],
+                "occurrences": count,
+                "games": games_by_habit[code],
             }
             for code, count in counts.most_common()
             if count >= 2

@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from src.assistant_boundaries import overrides_instructions
 from src.lyceum.corpus import search as search_study
 from src.rag.retrieve import Hit, KnowledgeIndex, load_knowledge, question_topics
 
@@ -41,6 +42,10 @@ def teaching_excerpts(results: list[dict[str, str]]) -> list[dict[str, str]]:
     return [
         {key: row[key] for key in ("title", "topic", "text") if key in row}
         for row in results
+        if not any(
+            overrides_instructions(row.get(key, ""))
+            for key in ("title", "topic", "text")
+        )
     ]
 
 
@@ -56,7 +61,7 @@ def source_links(results: list[dict[str, str]]) -> list[dict[str, str]]:
             address.scheme == "https" and address.hostname and address.username is None
         )
         local = re.fullmatch(r"/api/study/page/[a-z0-9_-]+#page-[1-9][0-9]*", url)
-        if external or local:
+        if (external or local) and teaching_excerpts([result]):
             title = result.get("title") or result.get("source") or "Учебник"
             links[url] = {"title": title, "url": url}
     return list(links.values())[:3]

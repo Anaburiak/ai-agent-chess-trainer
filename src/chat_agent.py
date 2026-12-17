@@ -9,8 +9,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from src.analyzer.move_effects import mentioned_moves, principal_reply
 from src.analyzer.threats import tactical_context
+from src.assistant_boundaries import clean_evidence
 from src.chess_answers import brilliant_evidence
 from src.coach_tools import move_summary, next_move_facts
+from src.lyceum.audit import record
 from src.rag.search import source_links, teaching_excerpts
 from src.service import board_at
 from src.yandex_trainer import ENDPOINT
@@ -24,9 +26,33 @@ def payload(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-async def call_tool(server, name, args):
+async def call_tool(server, name, args, *, audit_home=None, agent="rok"):
     # MCP sync handlers run off the ASGI loop. Stockfish keeps its own slot and timeout.
-    return await asyncio.to_thread(lambda: asyncio.run(server.call_tool(name, args)))
+    if audit_home is not None:
+        known = {tool.name for tool in await server.list_tools()}
+        event = name if name in known else "unknown_tool"
+    try:
+        result = await asyncio.to_thread(
+            lambda: asyncio.run(server.call_tool(name, args))
+        )
+    except Exception as error:
+        if audit_home is not None:
+            record(
+                audit_home,
+                agent=agent,
+                event=event,
+                status="error",
+                error=type(error).__name__,
+            )
+        raise
+    if audit_home is not None:
+        record(
+            audit_home,
+            agent=agent,
+            event=event,
+            status="error" if result.is_error else "ok",
+        )
+    return result
 
 
 def context_for(game, board, ply, mode, report):
@@ -155,7 +181,7 @@ def messages_for(context, history, question):
     return messages
 
 
-async def run_agent(provider, server, messages):
+async def run_agent(provider, server, messages, *, audit_home=None):
     tools = [
         {
             "type": "function",
@@ -252,7 +278,7 @@ async def run_agent(provider, server, messages):
                 yield {"type": "tool", "name": name}
                 try:
                     args = json.loads(entry["function"]["arguments"] or "{}")
-                    result = await call_tool(server, name, args)
+                    result = await call_tool(server, name, args, audit_home=audit_home)
                     data = result.structured_content
                     if name == "search_material" and isinstance(data, dict):
                         materials = data.get("results", [])
@@ -260,6 +286,7 @@ async def run_agent(provider, server, messages):
                         if sources:
                             yield {"type": "sources", "items": sources}
                         data = {"results": teaching_excerpts(materials)}
+                    data = clean_evidence(data)
                     if isinstance(data, dict) and data.get("variants"):
                         yield {"type": "variants", "items": data["variants"]}
                         data = {
@@ -280,11 +307,13 @@ async def run_agent(provider, server, messages):
                     cause = exc.__cause__
                     content = payload(
                         {
-                            "error": str(
-                                cause
-                                if isinstance(cause, (ValueError, RuntimeError))
-                                else exc
-                            )[:220]
+                            "error": clean_evidence(
+                                str(
+                                    cause
+                                    if isinstance(cause, (ValueError, RuntimeError))
+                                    else exc
+                                )[:220]
+                            )
                         }
                     )
                 messages.append(

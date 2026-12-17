@@ -36,6 +36,7 @@
           <span id="gameCount" class="count"></span>
         </div>
         <button id="import" class="primary"><b>＋</b> Добавить PGN</button>
+        <button id="openFen" type="button">Разобрать FEN</button>
         <div id="library"></div>
         <a id="overviewLink" class="review-link" href="#overview" hidden
           >Обзор партии ↓</a
@@ -103,6 +104,7 @@
           <small id="boardMessage" role="status"></small>
         </div>
         <small id="source"></small>
+        <p id="moveAnnotation" class="move-annotation" aria-live="polite"></p>
       </section>
       <section class="inspector">
         <article id="coach">
@@ -204,7 +206,16 @@
               <option value="white">Белые</option>
               <option value="black">Чёрные</option>
             </select>
-            <button type="button" id="loadStudyReview" class="primary">
+            <label for="studyLevel">Уровень</label>
+            <select id="studyLevel">
+              <option value="beginner">Начинающий</option>
+              <option value="club" selected>Клубный</option>
+              <option value="advanced">Опытный</option>
+            </select>
+            <button type="button" id="coachStudyReview" class="primary">
+              Объяснить с Роком
+            </button>
+            <button type="button" id="loadStudyReview">
               Подобрать материалы
             </button>
           </div>
@@ -230,6 +241,26 @@
       /></label>
       <p id="importError" role="alert"></p>
       <button id="submit" class="primary">Импортировать</button>
+    </dialog>
+    <dialog id="fenDialog" aria-labelledby="fenTitle">
+      <form method="dialog">
+        <h2 id="fenTitle">Разбор позиции</h2>
+        <button aria-label="Закрыть">×</button>
+      </form>
+      <form id="fenForm">
+        <label for="fenInput">Позиция в формате FEN</label>
+        <input
+          id="fenInput"
+          name="fen"
+          maxlength="120"
+          spellcheck="false"
+          required
+        />
+        <button class="primary" type="submit">Рассчитать позицию</button>
+      </form>
+      <p id="fenStatus" role="status"></p>
+      <div id="fenBoard" hidden aria-label="Шахматная позиция"></div>
+      <ul id="fenLines"></ul>
     </dialog>
     <dialog id="promotion" aria-labelledby="promotionTitle">
       <form method="dialog">

@@ -139,6 +139,42 @@ class Library:
         with self.db() as db:
             if not db.execute("DELETE FROM games WHERE id=?", (str(id),)).rowcount:
                 raise KeyError("Партия не найдена")
+            db.execute("DELETE FROM reports WHERE id=?", (str(id),))
+
+    def related_analysis(self, game: dict, color: str, mode: str):
+        """Read a player's other analyzed games, once per unique game score."""
+        player = normalize_player(game["metadata"].get(color))
+        if not player:
+            return []
+        with self.db() as db:
+            entries = db.execute(
+                """
+                SELECT g.id, g.body, r.key
+                FROM games AS g JOIN reports AS r ON r.id = g.id
+                WHERE g.id <> ? AND r.mode = ?
+                ORDER BY g.rowid DESC
+                """,
+                (game["game_id"], mode),
+            ).fetchall()
+        seen = {game_signature(game)}
+        related = []
+        for game_id, body, key in entries:
+            previous = json.loads(body)
+            sides = [
+                side
+                for side in ("white", "black")
+                if normalize_player(previous["metadata"].get(side)) == player
+            ]
+            if len(sides) != 1 or (signature := game_signature(previous)) in seen:
+                continue
+            rows = self.cached(key)
+            if rows is None:
+                continue
+            seen.add(signature)
+            related.append(
+                (game_id, sides[0], [decorated(row, self.book) for row in rows])
+            )
+        return related
 
     def cached(self, key):
         with self.db() as db:
@@ -193,9 +229,20 @@ class Library:
 
     def analyzed(self, id, mode):
         key = self.analysis_key(id, mode)
-        return (
-            [decorated(move, self.book) for move in self.cached(key)] if key else None
-        )
+        if not key:
+            return None
+        game = self.get(id)
+        return [
+            decorated(
+                {
+                    **move,
+                    "comment": source.get("comment"),
+                    "clock_seconds": source.get("clock_seconds"),
+                },
+                self.book,
+            )
+            for move, source in zip(self.cached(key), game["moves"], strict=True)
+        ]
 
     def inspect(self, board, settings):
         key = self.key(
@@ -207,6 +254,19 @@ class Library:
         return self.compute(
             key, settings, lambda engine: position(board, engine, settings)
         )
+
+
+def normalize_player(name: str | None) -> str:
+    cleaned = " ".join((name or "").casefold().split())
+    return (
+        ""
+        if cleaned in {"?", "unknown", "неизвестно", "белые", "чёрные", "черные"}
+        else cleaned
+    )
+
+
+def game_signature(game: dict) -> tuple:
+    return game["initial_fen"], tuple(row["uci"] for row in game["moves"])
 
 
 def critical(rows):

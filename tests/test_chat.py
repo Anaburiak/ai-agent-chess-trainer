@@ -26,7 +26,7 @@ def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeyp
         seen.append((question, previous))
         return question == chess_question, {"prompt_tokens": 10, "completion_tokens": 1}
 
-    async def generate(provider, server, messages):
+    async def generate(provider, server, messages, **kwargs):
         generated.append(json.loads(messages[-1]["content"])["question"])
         yield {"type": "delta", "text": "Конь ходит буквой Г."}
         yield {
@@ -78,7 +78,7 @@ def test_reply_cache_reuses_only_matching_chess_context(tmp_path, monkeypatch):
         consultations.append((question, previous))
         return True, {"prompt_tokens": 12, "completion_tokens": 1}
 
-    async def generate(provider, server, messages):
+    async def generate(provider, server, messages, **kwargs):
         model_requests.append(messages)
         yield {"type": "delta", "text": f"Ответ {len(model_requests)}"}
         yield {

@@ -236,6 +236,12 @@ function displayScore(s) {
         " · мат" +
         (s.mate ? " в " + Math.abs(s.mate) : ""));
 }
+function formatClock(seconds) {
+    const full = Math.floor(seconds);
+    return [Math.floor(full / 3600), Math.floor(full / 60) % 60, full % 60]
+        .map((part) => String(part).padStart(2, "0"))
+        .join(":");
+}
 function navigate(n) {
     if (!game || freePosition)
         return;
@@ -278,6 +284,15 @@ function renderGame() {
         return;
     }
     const move = displayedMoves[selectedPly - 1];
+    const annotation = elementById("moveAnnotation");
+    const clock = move?.clock_seconds;
+    const comment = move?.comment?.replace(/\[%clk\s+[^\]]+\]/gi, "").trim();
+    annotation.textContent = [
+        clock == null ? "" : `На часах ${formatClock(clock)}`,
+        comment || (selectedPly === 0 ? game.metadata.initial_comment : ""),
+    ]
+        .filter(Boolean)
+        .join(" · ");
     const positionAnalysis = selectedPly
         ? move?.after
         : displayedMoves[0]?.before;
@@ -443,7 +458,14 @@ async function openGame(id) {
     elementById("event").textContent =
         (game.demo ? "Демонстрационная партия · " : "") +
             (game.metadata.event || "Партия");
-    elementById("source").textContent = game.metadata.source || "";
+    elementById("source").textContent = [
+        game.metadata.source,
+        game.metadata.time_control
+            ? `Контроль времени ${game.metadata.time_control}`
+            : "",
+    ]
+        .filter(Boolean)
+        .join(" · ");
     renderHistory();
     navigate(0);
     await refreshAnalysis(ticket);
@@ -463,7 +485,9 @@ async function loadGameLibrary(id) {
         b.append(small);
         const del = createButton("×", reportAsyncErrors(async () => {
             if (confirm("Удалить эту партию из библиотеки?")) {
-                await request("/api/games/" + g.game_id, { method: "DELETE" });
+                await request("/api/games/" + g.game_id + "?confirmed=true", {
+                    method: "DELETE",
+                });
                 await loadGameLibrary(game?.game_id);
             }
         }), "delete");
@@ -575,6 +599,7 @@ elementById("back").onclick = () => {
 document.onkeydown = (e) => {
     if (dialog.open ||
         elementById("gameWorkspace").hidden ||
+        elementById("fenDialog").open ||
         elementById("promotion").open ||
         ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName))
         return;
@@ -930,6 +955,8 @@ function renderStudyReview(view, review, url, refresh) {
             reply.className = "study-engine-line";
             card.append(reply);
         }
+        if (moment.explanation)
+            card.append(studyText("p", moment.explanation));
         card.append(studyText("p", moment.practice));
         if (moment.source) {
             const link = document.createElement("a");
@@ -944,12 +971,32 @@ function renderStudyReview(view, review, url, refresh) {
     practice.className = "study-notebook";
     practice.append(studyText("h3", "Что повторить"));
     coaching.append(practice);
+    if (review.player && review.player !== "?")
+        practice.append(studyText("p", `Игрок ${review.player}`));
+    if (review.plan?.length) {
+        const plan = document.createElement("ol");
+        for (const step of review.plan) {
+            const item = document.createElement("li");
+            item.textContent = step;
+            plan.append(item);
+        }
+        practice.append(plan);
+    }
+    if (review.usage)
+        practice.append(studyText("p", `Разбор ${review.elapsed_seconds} с · ${review.usage.prompt_tokens} входящих, ${review.usage.completion_tokens} исходящих токенов`));
     if (!review.habits.length)
         practice.append(studyText("p", "В этой партии у выбранной стороны нет повторов проверяемых ошибок."));
     for (const habit of review.habits) {
         const card = document.createElement("article");
         const moves = habit.plies.map((ply) => displayedMoves[ply - 1]?.san ?? String(ply));
-        card.append(studyText("h4", habit.text), studyText("p", moves.join(", ")), studyText("p", habit.practice));
+        card.append(studyText("h4", habit.text), studyText("p", [
+            habit.occurrences === undefined
+                ? ""
+                : `Случаев ${habit.occurrences}, партий ${habit.games}`,
+            moves.length ? `В этой партии ${moves.join(", ")}` : "",
+        ]
+            .filter(Boolean)
+            .join(" · ")), studyText("p", habit.practice));
         if (!review.remembered.some((fact) => fact.habit === habit.code)) {
             const action = document.createElement("div");
             const status = studyText("p", "");
@@ -1026,19 +1073,38 @@ function renderStudyReview(view, review, url, refresh) {
         memory.append(card);
     }
 }
-async function loadStudyReview() {
+let latestCoachReview;
+async function loadStudyReview(withCoach = false) {
     if (!game)
         return;
     const color = elementById("studyColor").value;
-    const url = `/api/games/${game.game_id}/study-review?color=${color}&mode=${selectedAnalysisMode()}`;
+    const level = elementById("studyLevel").value;
+    const path = `/api/games/${game.game_id}/study-review`;
+    const query = `color=${color}&mode=${selectedAnalysisMode()}`;
+    const url = `${path}?${query}`;
+    const coachUrl = `${path}/coach?${query}&level=${level}`;
     const view = document.createElement("div");
     view.className = "study-review-result-status";
-    view.textContent = "Подбираем учебные материалы…";
+    view.textContent = withCoach
+        ? "Рок разбирает ключевые ходы…"
+        : "Подбираем учебные материалы…";
     elementById("studyReviewResult").replaceChildren(view);
     try {
-        const report = await request(url);
-        if (view.isConnected)
-            renderStudyReview(view, report, url, () => void loadStudyReview());
+        const report = withCoach
+            ? await request(coachUrl, { method: "POST" })
+            : await request(url);
+        if (!view.isConnected)
+            return;
+        if (withCoach)
+            latestCoachReview = { key: coachUrl, result: report };
+        if (!withCoach && latestCoachReview?.key === coachUrl) {
+            const coached = latestCoachReview.result;
+            report.moments = coached.moments;
+            report.plan = coached.plan;
+            report.usage = coached.usage;
+            report.elapsed_seconds = coached.elapsed_seconds;
+        }
+        renderStudyReview(view, report, url, () => void loadStudyReview());
     }
     catch (error) {
         view.textContent = String(error);
@@ -1049,4 +1115,51 @@ document.addEventListener("study-memory-changed", () => {
         void loadStudyReview();
 });
 elementById("loadStudyReview").onclick = () => void loadStudyReview();
+elementById("coachStudyReview").onclick = () => void loadStudyReview(true);
 elementById("studyColor").onchange = () => void loadStudyReview();
+const fenDialog = elementById("fenDialog");
+const fenForm = elementById("fenForm");
+elementById("openFen").onclick = () => fenDialog.showModal();
+fenForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const status = elementById("fenStatus");
+    const board = elementById("fenBoard");
+    const lines = elementById("fenLines");
+    const submit = fenForm.querySelector("button");
+    submit.disabled = true;
+    board.hidden = true;
+    lines.replaceChildren();
+    status.textContent = "Stockfish анализирует позицию…";
+    try {
+        const result = await request("/api/position/analysis", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                fen: elementById("fenInput").value,
+                mode: selectedAnalysisMode(),
+            }),
+        });
+        board.replaceChildren(...[...pieceLayout(result.fen)].map((piece, index) => {
+            const cell = document.createElement("div");
+            cell.className = (Math.floor(index / 8) + index) % 2 ? "dark" : "light";
+            if (piece !== " ")
+                cell.append(makePiece(piece));
+            return cell;
+        }));
+        board.hidden = false;
+        status.textContent = result.terminal
+            ? `Позиция завершена · ${displayScore(result.lines[0]?.white)}`
+            : `${result.side === "white" ? "Ход белых" : "Ход чёрных"} · ${displayScore(result.lines[0]?.white)}`;
+        for (const line of result.lines.filter((entry) => entry.pv_san.length > 0)) {
+            const item = document.createElement("li");
+            item.textContent = `${displayScore(line.white)} · ${line.pv_san.slice(0, 6).join(" ")}`;
+            lines.append(item);
+        }
+    }
+    catch (error) {
+        status.textContent = String(error);
+    }
+    finally {
+        submit.disabled = false;
+    }
+};

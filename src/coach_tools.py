@@ -10,6 +10,7 @@ from src.analyzer.move_effects import matching_moves, principal_reply
 from src.analyzer.quality import decorated
 from src.analyzer.stockfish import compare, profile
 from src.analyzer.threats import square_pressure, tactical_context
+from src.lyceum.review import turning_points
 from src.mcp_server import Token, check_exercise_solution
 from src.service import board_at, critical, variation
 
@@ -347,6 +348,15 @@ def game_tools(
     ) -> dict[str, object]:
         """Find the played move with largest signed mover CP gain; excludes mate evaluations."""
         return {"move": biggest_gain(whole_game(), color)}
+
+    if report:
+
+        @server.tool(structured_output=True)
+        def select_turning_points(
+            color: Literal["white", "black"],
+        ) -> dict[str, object]:
+            """Select at most five turning points from saved Stockfish analysis."""
+            return {"plies": turning_points(report, color)}
 
     @server.tool(structured_output=True)
     def analyze_game() -> dict[str, object]:

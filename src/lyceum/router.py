@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from src.lyceum.agents import answer_from_pages, run_pair
 from src.lyceum.audit import record
-from src.lyceum.corpus import documents, load_pages
+from src.lyceum.corpus import documents, is_teaching_page, load_pages
 from src.lyceum.dialogs import (
     append_turn,
     create_dialog,
@@ -81,7 +81,7 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
         messages = dialog["messages"]
         if not any(turn["answer"].startswith("По учебнику.\n") for turn in messages):
             return dialog
-        pages = {page.url: page for page in load_pages()}
+        pages = {page.url: page for page in load_pages() if is_teaching_page(page)}
         updated = []
         for turn in messages:
             if turn["answer"].startswith("По учебнику.\n"):
