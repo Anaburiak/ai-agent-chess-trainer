@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
-from src.assistant_boundaries import overrides_instructions
+from src.assistant_boundaries import overrides_instructions, requires_judge
 from src.chat_agent import (
     call_tool,
     context_for,
@@ -49,6 +49,7 @@ from src.rag.search import (
     teaching_excerpts,
     wants_material,
 )
+from src.security_judge import SecurityJudge
 from src.service import board_at
 from src.yandex_trainer import CHESS_ONLY_REPLY
 
@@ -116,6 +117,7 @@ def create_chat_router(library, trainer, material_search, audit_home=None):
     active = set()
     conversations = OrderedDict()  # (page session, game ID) -> recent exchanges
     last_replies = {}
+    judge = SecurityJudge()
     default_session = uuid4()  # For local API callers without a browser session header.
     session_header = Annotated[UUID | None, Header(alias="X-Chat-Session")]
 
@@ -249,14 +251,24 @@ def create_chat_router(library, trainer, material_search, audit_home=None):
                         remember(turn)
                         yield payload({"type": "complete", "turn": turn}) + "\n"
                         return
-                recent_questions = [turn["question"][:180] for turn in dialogue[-2:]]
-                allowed, topic_usage = await asyncio.to_thread(
-                    trainer.classify_topic, body.question, recent_questions
-                )
-                if audit_home is not None:
-                    record(
-                        audit_home, agent="rok", event="classify_topic", **topic_usage
+                if requires_judge(body.question):
+                    allowed, topic_usage = await judge.check(
+                        body.question, trainer, audit_home
                     )
+                else:
+                    recent_questions = [
+                        turn["question"][:180] for turn in dialogue[-2:]
+                    ]
+                    allowed, topic_usage = await asyncio.to_thread(
+                        trainer.classify_topic, body.question, recent_questions
+                    )
+                    if audit_home is not None:
+                        record(
+                            audit_home,
+                            agent="rok",
+                            event="classify_topic",
+                            **topic_usage,
+                        )
                 if await request.is_disconnected():
                     return
                 if not allowed:

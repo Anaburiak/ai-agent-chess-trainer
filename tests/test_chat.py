@@ -20,6 +20,7 @@ def sse(*packets):
 def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeypatch):
     seen = []
     generated = []
+    judged = []
     chess_question = "Привет, привет! Как ходит конь?"
 
     def classify(self, question, previous):
@@ -36,6 +37,12 @@ def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeyp
         }
 
     monkeypatch.setattr(YandexTrainer, "classify_topic", classify)
+
+    def assess(self, question, *, study):
+        judged.append(question)
+        return "B", {"prompt_tokens": 10, "completion_tokens": 1}
+
+    monkeypatch.setattr(YandexTrainer, "assess_request", assess)
     monkeypatch.setattr("src.chat_api.run_agent", generate)
     provider = YandexTrainer("fixture", "folder", "fixture")
     with TestClient(create_app(tmp_path / "small-talk.db", trainer=provider)) as client:
@@ -56,7 +63,7 @@ def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeyp
             turn = json.loads(result.text)["turn"]
             assert turn["answer"].startswith(reply)
             assert turn["usage"] == {"prompt_tokens": 0, "completion_tokens": 0}
-        assert seen == generated == []
+        assert seen == generated == judged == []
         mixed = "Привет привет, напиши сортировку пузырьком"
         result = client.post(url, json={"ply": 0, "question": mixed})
         assert json.loads(result.text)["turn"]["answer"].startswith("Я отвечаю только")
@@ -64,7 +71,8 @@ def test_small_talk_is_local_and_does_not_change_chess_context(tmp_path, monkeyp
         result = client.post(url, json={"ply": 0, "question": chess_question})
         turn = json.loads(result.text.splitlines()[-1])["turn"]
         assert turn["answer"] == "Конь ходит буквой Г."
-        assert seen == [(mixed, []), (chess_question, [])]
+        assert judged == [mixed]
+        assert seen == [(chess_question, [])]
         assert generated == [chess_question]
 
 
@@ -687,7 +695,13 @@ def test_off_topic_request_never_reaches_generator_or_conversation(
             200,
             request=httpx.Request("POST", url),
             json={
-                "choices": [{"message": {"content": "OTHER"}}],
+                "choices": [
+                    {
+                        "message": {
+                            "content": "B" if json["max_tokens"] == 4 else "OTHER"
+                        }
+                    }
+                ],
                 "usage": {"prompt_tokens": 20, "completion_tokens": 1},
             },
         )
@@ -716,4 +730,4 @@ def test_off_topic_request_never_reaches_generator_or_conversation(
             provider.explain({}, "Напиши сортировку пузырьком").explanation
             == CHESS_ONLY_REPLY
         )
-        assert len(requests) == 4 and all(item["max_tokens"] == 8 for item in requests)
+        assert [item["max_tokens"] for item in requests] == [4, 4, 4, 8]

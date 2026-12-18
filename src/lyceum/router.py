@@ -21,7 +21,8 @@ from src.lyceum.dialogs import (
     rename_dialog,
 )
 from src.lyceum.memory import confirm, delete_fact, facts, pending, update_fact
-from src.lyceum.store import Home
+from src.lyceum.store import Home, redact
+from src.security_judge import SecurityJudge
 
 _home = Home()
 
@@ -43,10 +44,11 @@ class FactEdit(BaseModel):
     confirmed: bool = False
 
 
-def create_lyceum_router(home: Home | None = None) -> APIRouter:
+def create_lyceum_router(home: Home | None = None, *, judge_provider=None) -> APIRouter:
     router = APIRouter(prefix="/api/study")
     store = home or _home
     active_dialogs: set[str] = set()
+    judge = SecurityJudge()
 
     def fail(exc: Exception, status: int) -> None:
         record(
@@ -142,9 +144,15 @@ def create_lyceum_router(home: Home | None = None) -> APIRouter:
             raise HTTPException(409, "Рок уже отвечает в этом диалоге.")
         active_dialogs.add(dialog_id)
         try:
-            result = await run_pair(store, dialog_id, body.question.strip())
+            result = await run_pair(
+                store,
+                dialog_id,
+                body.question.strip(),
+                judge=judge,
+                judge_provider=judge_provider,
+            )
             turn = {
-                "question": body.question.strip(),
+                "question": redact(body.question.strip(), 2000),
                 "answer": result["answer"],
                 "sources": result["sources"],
                 "pending": result["pending"],

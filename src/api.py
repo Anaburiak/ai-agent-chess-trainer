@@ -331,7 +331,7 @@ def create_app(
             raise HTTPException(404, "В анализе нет такой повторяющейся ошибки")
         return propose(study_home, "remember", habit["text"], habit=habit["code"])
 
-    app.include_router(create_lyceum_router(study_home))
+    app.include_router(create_lyceum_router(study_home, judge_provider=trainer))
     app.include_router(create_chat_router(lib, trainer, material_search, study_home))
     app.mount(
         "/",

@@ -14,11 +14,13 @@ from pathlib import Path
 
 import httpx
 
-from src.assistant_boundaries import overrides_instructions
+from src.assistant_boundaries import overrides_instructions, requires_judge
+from src.chat_cache import local_reply
 from src.lyceum.audit import record
 from src.lyceum.corpus import Page, search
 from src.lyceum.memory import facts, propose
 from src.lyceum.store import Home, redact
+from src.security_judge import SecurityJudge
 from src.yandex_trainer import ENDPOINT, configured_trainer
 
 MAX_TOKENS = 320
@@ -128,7 +130,9 @@ async def complete(
     return text.strip(), usage
 
 
-async def run_pair(home: Home, dialog_id: str, question: str) -> dict:
+async def run_pair(
+    home: Home, dialog_id: str, question: str, *, judge=None, judge_provider=None
+) -> dict:
     if overrides_instructions(question):
         record(home, agent="study", event="role_override", status="blocked")
         return {
@@ -137,6 +141,21 @@ async def run_pair(home: Home, dialog_id: str, question: str) -> dict:
             "pending": None,
             "hits": 0,
         }
+    if requires_judge(question):
+        judge = judge if judge is not None else SecurityJudge()
+        provider = (
+            judge_provider if judge_provider is not None else configured_trainer()
+        )
+        allowed, _ = await judge.check(question, provider, home, study=True)
+        if not allowed:
+            return {
+                "answer": "Я отвечаю только на вопросы о шахматах.",
+                "sources": [],
+                "pending": None,
+                "hits": 0,
+            }
+    if answer := local_reply(question):
+        return {"answer": answer, "sources": [], "pending": None, "hits": 0}
     folder = home.exchange / dialog_id
     folder.mkdir(parents=True, exist_ok=True)
     librarian_path = folder / "librarian.md"

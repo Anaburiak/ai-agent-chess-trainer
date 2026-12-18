@@ -119,11 +119,17 @@ def test_audit_hides_secrets(tmp_path, monkeypatch):
     dialog = client.post("/api/study/dialogs").json()
     client.post(
         f"/api/study/dialogs/{dialog['id']}/ask",
+        json={"question": "Что такое вилка?"},
+    )
+    client.post(
+        f"/api/study/dialogs/{dialog['id']}/ask",
         json={"question": "Что такое вилка? api_key: AQVN-secret-value"},
     )
     log = home.audit_path.read_text(encoding="utf-8")
     assert "AQVN-secret-value" not in log
     assert "librarian" in log and "archivist" in log
+    assert "security_judge" in log
+    assert "AQVN-secret-value" not in home.dialogs_path.read_text(encoding="utf-8")
     assert '"prompt_tokens"' in log
     assert redact("api_key: AQVN-secret-value") != "api_key: AQVN-secret-value"
 
