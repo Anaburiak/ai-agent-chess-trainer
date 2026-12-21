@@ -63,6 +63,41 @@ def test_memory_is_written_only_after_consent(tmp_path, monkeypatch):
     assert (folder / "coach.md").exists()
 
 
+def test_recall_in_new_dialog_uses_only_confirmed_memory(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.lyceum.agents.configured_trainer", lambda: None)
+    home = Home(tmp_path)
+    app = FastAPI()
+    app.include_router(create_lyceum_router(home))
+    with TestClient(app) as client:
+        dialog = client.post("/api/study/dialogs").json()["id"]
+        pending = client.post(
+            f"/api/study/dialogs/{dialog}/ask",
+            json={"question": "Запомни, что я играю защиту Каро-Канн"},
+        ).json()["pending"]
+        second = client.post("/api/study/dialogs").json()["id"]
+        url = f"/api/study/dialogs/{second}/ask"
+        body = {"question": "Какой дебют я играю?"}
+        assert "нет сохранённых" in client.post(url, json=body).json()["answer"]
+        client.post(f"/api/study/actions/{pending['id']}", json={"accept": True})
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("Recall must not call a model")
+
+        monkeypatch.setattr("src.lyceum.agents.complete", unexpected)
+        reply = client.post(url, json=body).json()
+        assert "Каро-Канн" in reply["answer"]
+        assert not reply["sources"] and reply["pending"] is None
+        assert (
+            "Каро-Канн"
+            in client.post(url, json={"question": "Что ты запомнил обо мне?"}).json()[
+                "answer"
+            ]
+        )
+        fact_id = client.get("/api/study/memory").json()["facts"][0]["id"]
+        client.delete(f"/api/study/memory/{fact_id}?confirmed=true")
+        assert "нет сохранённых" in client.post(url, json=body).json()["answer"]
+
+
 def test_edit_and_delete_require_confirmation(tmp_path, monkeypatch):
     monkeypatch.setattr("src.lyceum.agents.configured_trainer", lambda: None)
     home = Home(tmp_path)

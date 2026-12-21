@@ -175,6 +175,28 @@ def test_two_agents_return_grounded_lesson_and_audit(tmp_path, monkeypatch):
         "Чёрные" in mate["explanation"]
         and "поставить мат ходом Qh4#" in mate["explanation"]
     )
+    club = asyncio.run(
+        game_coach.coach_game(
+            library, game, rows, "white", "quick", "club", home, None, []
+        )
+    )
+    advanced = asyncio.run(
+        game_coach.coach_game(
+            library, game, rows, "white", "quick", "advanced", home, None, []
+        )
+    )
+    club_mate = next(item for item in club["moments"] if item["ply"] == 3)
+    advanced_mate = next(item for item in advanced["moments"] if item["ply"] == 3)
+    assert "Лучше было сыграть" in club_mate["explanation"]
+    assert "Оценка с твоей стороны" in advanced_mate["explanation"]
+    assert (
+        len({mate["practice"], club_mate["practice"], advanced_mate["practice"]}) == 3
+    )
+    assert [local["level"], club["level"], advanced["level"]] == [
+        "beginner",
+        "club",
+        "advanced",
+    ]
     black = asyncio.run(
         game_coach.coach_game(
             library, game, rows, "black", "quick", "beginner", home, None, []

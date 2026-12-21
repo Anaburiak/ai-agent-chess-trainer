@@ -1125,6 +1125,7 @@ reportAsyncErrors(async () => {
 
 type StudyReview = {
   side: "white" | "black";
+  level?: "beginner" | "club" | "advanced";
   moments: {
     ply: number;
     move: string;
@@ -1209,6 +1210,8 @@ function renderStudyReview(
       const summary = document.createElement("summary");
       summary.textContent = "Показать варианты Stockfish";
       evidence.append(summary);
+      if (review.level === "advanced" && evidence instanceof HTMLDetailsElement)
+        evidence.open = true;
     }
     if (moment.best) {
       const line = studyText("p", `Выбор Stockfish · ${moment.line.join(" ")}`);
@@ -1375,11 +1378,15 @@ function renderStudyReview(
 }
 
 let latestCoachReview: { key: string; result: StudyReview } | undefined;
+const studyColor = elementById<HTMLSelectElement>("studyColor");
+const studyLevel = elementById<HTMLSelectElement>("studyLevel");
+const studyCoachButton = elementById<HTMLButtonElement>("coachStudyReview");
 
 async function loadStudyReview(withCoach = false) {
   if (!game) return;
-  const color = (elementById("studyColor") as HTMLSelectElement).value;
-  const level = elementById<HTMLSelectElement>("studyLevel").value;
+  if (withCoach && studyCoachButton.disabled) return;
+  const color = studyColor.value;
+  const level = studyLevel.value;
   const path = `/api/games/${game.game_id}/study-review`;
   const query = `color=${color}&mode=${selectedAnalysisMode()}`;
   const url = `${path}?${query}`;
@@ -1388,8 +1395,13 @@ async function loadStudyReview(withCoach = false) {
   view.className = "study-review-result-status";
   view.textContent = withCoach
     ? "Рок разбирает ключевые ходы…"
-    : "Подбираем учебные материалы…";
+    : "Загружаем учебный разбор…";
   elementById("studyReviewResult").replaceChildren(view);
+  if (withCoach) {
+    studyCoachButton.disabled = true;
+    studyColor.disabled = true;
+    studyLevel.disabled = true;
+  }
   try {
     const report = withCoach
       ? await request<StudyReview>(coachUrl, { method: "POST" })
@@ -1402,10 +1414,17 @@ async function loadStudyReview(withCoach = false) {
       report.plan = coached.plan;
       report.usage = coached.usage;
       report.elapsed_seconds = coached.elapsed_seconds;
+      report.level = coached.level;
     }
     renderStudyReview(view, report, url, () => void loadStudyReview());
   } catch (error) {
     view.textContent = String(error);
+  } finally {
+    if (withCoach) {
+      studyCoachButton.disabled = false;
+      studyColor.disabled = false;
+      studyLevel.disabled = false;
+    }
   }
 }
 
@@ -1413,9 +1432,17 @@ document.addEventListener("study-memory-changed", () => {
   if (elementById("studyReviewResult").childElementCount)
     void loadStudyReview();
 });
-elementById("loadStudyReview").onclick = () => void loadStudyReview();
-elementById("coachStudyReview").onclick = () => void loadStudyReview(true);
-elementById("studyColor").onchange = () => void loadStudyReview();
+studyCoachButton.onclick = () => void loadStudyReview(true);
+function changeStudyReviewSettings() {
+  const hasExplanation = Boolean(
+    elementById("studyReviewResult").querySelector(
+      ".study-engine-details summary",
+    ),
+  );
+  void loadStudyReview(hasExplanation);
+}
+studyColor.onchange = changeStudyReviewSettings;
+studyLevel.onchange = changeStudyReviewSettings;
 
 const fenDialog = elementById<HTMLDialogElement>("fenDialog");
 const fenForm = elementById<HTMLFormElement>("fenForm");

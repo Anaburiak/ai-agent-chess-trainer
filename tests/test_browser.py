@@ -245,12 +245,23 @@ def test_browser_workflow(tmp_path):
                     assert stats.locator("tbody tr").count() == 13
                     played = stats.locator("tr").filter(has_text="Сыграно ходов")
                     assert played.locator("td").all_inner_texts() == ["2", "2"]
-                    page.locator("#loadStudyReview").click()
+                    assert page.locator("#loadStudyReview").count() == 0
+                    page.locator("#coachStudyReview").click()
                     materials = page.locator("#studyReviewResult a")
                     materials.first.wait_for()
                     assert materials.first.get_attribute("href").startswith(
                         "/api/study/page/"
                     )
+                    page.locator("#studyLevel").select_option("advanced")
+                    page.get_by_text(
+                        "Оценка с твоей стороны", exact=False
+                    ).first.wait_for()
+                    assert page.locator(".study-engine-details[open]").count() > 0
+                    page.locator("#studyLevel").select_option("beginner")
+                    page.get_by_text(
+                        "Вернись на ход назад", exact=False
+                    ).first.wait_for()
+                    assert page.locator(".study-engine-details[open]").count() == 0
                     page.locator("#studyReviewResult article button").first.click()
                     assert page.locator("#counter").inner_text() == "1 / 4"
                     saved_fact = {
@@ -275,7 +286,9 @@ def test_browser_workflow(tmp_path):
                     page.route(
                         "**/memory/browser-fixture?confirmed=true", delete_memory
                     )
-                    page.locator("#loadStudyReview").click()
+                    page.evaluate(
+                        "document.dispatchEvent(new Event('study-memory-changed'))"
+                    )
                     remove = page.get_by_role("button", name="Удалить из памяти")
                     page.once("dialog", lambda dialog: dialog.dismiss())
                     remove.click()

@@ -226,6 +226,52 @@ def selected_opportunities(raw, allowed):
     }
 
 
+def evaluation_text(score: dict) -> str:
+    if score.get("cp") is not None:
+        return f"{score['cp'] / 100:+.2f}"
+    if score.get("mate") is not None:
+        side = "мат сопернику" if score.get("mate_winning") else "мат тебе"
+        moves = abs(score["mate"])
+        return f"{side} за {moves}" if moves else side
+    return "нет оценки"
+
+
+def explain_moment(moment, row, options, selected, level):
+    """Use the same verified position at three different teaching depths."""
+    consequence = (
+        options.get("mate")
+        or options.get("capture")
+        or selected
+        or next(iter(options.values()))
+    )
+    best = moment["best"]
+    if level == "beginner":
+        moment["practice"] = (
+            f"Вернись на ход назад, попробуй {best} и проверь первый ответ соперника."
+            if best
+            else "Перед ходом проверь, есть ли у соперника шах или взятие."
+        )
+        return consequence
+
+    alternative = f" Лучше было сыграть {best}." if best else ""
+    if level == "club":
+        return consequence + alternative
+
+    before = evaluation_text(row["before"]["lines"][0][row["color"]])
+    after = evaluation_text(row["after"]["lines"][0][row["color"]])
+    line = moment["line"]
+    moment["practice"] = (
+        f"Рассчитай вариант после {best} на {len(line)} полуходов и сравни с линией Stockfish."
+        if best and line
+        else "Сравни возможные ответы соперника и проверь свою оценку позиции."
+    )
+    detail = f" Оценка с твоей стороны: {before} → {after}."
+    secondary = options.get("follow_up") or options.get("pin") or options.get("attack")
+    if secondary and secondary != consequence:
+        detail += f" {secondary}"
+    return consequence + alternative + detail
+
+
 async def coach_game(library, game, rows, color, mode, level, home, provider, related):
     started = perf_counter()
     plies = await analyze_turning_points(library, game, rows, color, mode, home)
@@ -259,17 +305,18 @@ async def coach_game(library, game, rows, color, mode, level, home, provider, re
                 error=type(error).__name__,
             )
     for moment, item in zip(report["moments"], evidence, strict=True):
-        options = item["options"]
-        moment["explanation"] = (
-            options.get("mate")
-            or options.get("capture")
-            or explanations.get(str(item["ply"]))
-            or next(iter(options.values()))
+        moment["explanation"] = explain_moment(
+            moment,
+            rows[moment["ply"] - 1],
+            item["options"],
+            explanations.get(str(item["ply"])),
+            level,
         )
     report["plan"] = list(
         dict.fromkeys(moment["practice"] for moment in report["moments"])
     )[:3]
     report["usage"] = usage
+    report["level"] = level
     report["elapsed_seconds"] = round(perf_counter() - started, 2)
     report["model_used"] = bool(explanations)
     record(

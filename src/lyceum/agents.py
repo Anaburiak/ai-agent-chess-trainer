@@ -30,6 +30,16 @@ _REMEMBER = re.compile(
     r"(?i)\b(запомни|сохрани в память|запиши в память)\b[:,]?\s*(.+)"
 )
 _FORGET_ALL = re.compile(r"(?i)удали всю память|забудь всё|забудь все")
+_MEMORY_QUESTION = re.compile(
+    r"(?:что (?:ты )?(?:запомнил|помнишь|знаешь) обо мне|"
+    r"что ты обо мне (?:помнишь|знаешь)|что (?:у тебя )?в памяти|"
+    r"покажи (?:мою |свою )?память)"
+)
+_OPENING_QUESTION = re.compile(
+    r"(?:как(?:ой|ую|ие) (?:любим(?:ый|ую|ые) )?(?:дебюты?|защиту|гамбит) я (?:играю|предпочитаю)|"
+    r"какой мой любимый дебют|что я играю|какой у меня дебют)"
+)
+_OPENING_FACT = re.compile(r"\b(?:играю|предпочитаю|дебют\w*|защит\w*|гамбит\w*)\b")
 
 
 def remember_text(question: str) -> str | None:
@@ -42,6 +52,37 @@ def remember_text(question: str) -> str | None:
 
 def wants_forget_all(question: str) -> bool:
     return _FORGET_ALL.search(question) is not None
+
+
+def memory_answer(home: Home, question: str) -> str | None:
+    """Answer explicit recall questions from confirmed facts without model calls."""
+    normalized = " ".join(question.casefold().strip(" ?!.").split())
+    opening_only = _OPENING_QUESTION.fullmatch(normalized) is not None
+    if not opening_only and not _MEMORY_QUESTION.fullmatch(normalized):
+        return None
+
+    remembered = [fact["text"] for fact in facts(home)]
+    if opening_only:
+        remembered = [
+            text for text in remembered if _OPENING_FACT.search(text.casefold())
+        ]
+    record(
+        home,
+        agent="archivist",
+        event="recall_memory",
+        detail=f"facts={len(remembered)}",
+    )
+    if not remembered:
+        return (
+            "У меня пока нет сохранённых сведений о твоих дебютах."
+            if opening_only
+            else "В моей памяти пока нет подтверждённых записей о тебе."
+        )
+    if len(remembered) == 1:
+        return f"Ты просил запомнить: «{redact(remembered[0], 500)}»."
+    return "В моей памяти сохранено:\n" + "\n".join(
+        f"• {redact(text, 500)}" for text in remembered[:10]
+    )
 
 
 def _write(path: Path, text: str) -> None:
@@ -155,6 +196,8 @@ async def run_pair(
                 "hits": 0,
             }
     if answer := local_reply(question):
+        return {"answer": answer, "sources": [], "pending": None, "hits": 0}
+    if answer := memory_answer(home, question):
         return {"answer": answer, "sources": [], "pending": None, "hits": 0}
     folder = home.exchange / dialog_id
     folder.mkdir(parents=True, exist_ok=True)
