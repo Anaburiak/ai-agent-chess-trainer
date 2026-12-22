@@ -215,6 +215,7 @@ def create_lyceum_router(home: Home | None = None, *, judge_provider=None) -> AP
             "<!DOCTYPE html><html lang='ru'><head><meta charset='utf-8'>",
             "<meta name='viewport' content='width=device-width, initial-scale=1'>",
             f"<title>{html.escape(rows[0].document)}</title>",
+            "<link rel='icon' type='image/png' sizes='64x64' href='/favicon.png'>",
             "<link rel='stylesheet' href='/style.css'></head><body>",
             "<article class='study-source-page'>",
             "<a href='/#studyDesk'>← Учебный стол</a>",
