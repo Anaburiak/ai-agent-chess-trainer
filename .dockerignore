@@ -1,0 +1,12 @@
+*
+!requirements.txt
+!src/
+!src/**
+src/**/__pycache__/
+src/**/*.pyc
+!data/
+!data/knowledge/
+!data/knowledge/**
+data/knowledge/wikibooks_*.json
+!data/raw_games/
+!data/raw_games/g_byrne-fischer-1956-game-of-the-century.pgn
